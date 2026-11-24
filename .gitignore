@@ -10,3 +10,6 @@ dist/
 coverage/
 playwright-report/
 test-results/
+
+# Stockfish WASM copied from node_modules by vite.config.ts
+public/stockfish/
