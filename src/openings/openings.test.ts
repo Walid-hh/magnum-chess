@@ -134,7 +134,10 @@ describe('Opening Catalog', () => {
       filter: { side: 'white', skillLevel: 'Advanced', bookmarkedOnly: false },
       expected: ['ruy-lopez', 'catalan'],
     },
-    { filter: { side: 'black', skillLevel: 'all', bookmarkedOnly: false }, expected: [] },
+    {
+      filter: { side: 'black', skillLevel: 'Advanced', bookmarkedOnly: false },
+      expected: ['sicilian-dragon', 'sicilian-najdorf'],
+    },
     {
       filter: { side: 'all', skillLevel: 'all', bookmarkedOnly: true },
       expected: ['danish-gambit'],

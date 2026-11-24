@@ -1,11 +1,11 @@
 import { describe, expect, it } from 'vitest';
-import { WHITE_OPENING_COURSES } from './courses/white';
+import { openingCatalog } from './catalog';
 import { replayOpeningMoves } from './session';
 
-describe('White Opening Courses', () => {
-  it('ships the 8 curated White Opening Courses with their target Skill Levels', () => {
+describe('Opening Catalog courses', () => {
+  it('ships the 16 curated Opening Courses with their side and target Skill Level', () => {
     expect(
-      WHITE_OPENING_COURSES.map((course) => [course.name, course.side, course.skillLevel]),
+      openingCatalog.list().map((course) => [course.name, course.side, course.skillLevel]),
     ).toEqual([
       ['Italian Game', 'white', 'Beginner'],
       ['London System', 'white', 'Beginner'],
@@ -15,10 +15,18 @@ describe('White Opening Courses', () => {
       ['Queen’s Gambit', 'white', 'Intermediate'],
       ['Ruy Lopez', 'white', 'Advanced'],
       ['Catalan', 'white', 'Advanced'],
+      ['Caro-Kann Defense', 'black', 'Beginner'],
+      ['Queen’s Gambit Declined', 'black', 'Beginner'],
+      ['Scandinavian Defense', 'black', 'Beginner'],
+      ['French Defense', 'black', 'Intermediate'],
+      ['Sicilian Defense', 'black', 'Intermediate'],
+      ['King’s Indian Defense', 'black', 'Intermediate'],
+      ['Sicilian Dragon', 'black', 'Advanced'],
+      ['Sicilian Najdorf', 'black', 'Advanced'],
     ]);
   });
 
-  describe.each(WHITE_OPENING_COURSES.map((course) => [course.name, course] as const))(
+  describe.each(openingCatalog.list().map((course) => [course.name, course] as const))(
     '%s',
     (_name, course) => {
       it('has 3–5 uniquely named Lines, each explaining every move', () => {
