@@ -60,8 +60,7 @@ export function OpeningCourseView({
   const preferences = useAppStore((s) => s.preferences);
   const setShowCoordinates = useAppStore((s) => s.setShowCoordinates);
   const setSoundEnabled = useAppStore((s) => s.setSoundEnabled);
-  const setHandoff = useAppStore((s) => s.setHandoff);
-  const setWorkspace = useAppStore((s) => s.setWorkspace);
+  const navigateWithHandoff = useAppStore((s) => s.navigateWithHandoff);
 
   const [mode, setMode] = useState<CourseMode>('learn');
   const [lineId, setLineId] = useState(course.lines[0]?.id ?? '');
@@ -119,14 +118,13 @@ export function OpeningCourseView({
 
   const handoffTo = (workspace: WorkspaceId) => {
     const sourceLabel = activeLine ? activeLine.name : `Model Game: ${course.modelGame.title}`;
-    setHandoff({
+    navigateWithHandoff(workspace, {
       fen: view.fen,
       pgn: view.pgn,
       orientation,
       sourceWorkspace: 'openings',
       label: `${course.name} — ${sourceLabel}`,
     });
-    setWorkspace(workspace);
   };
 
   const showingModelGame = mode === 'model-game';

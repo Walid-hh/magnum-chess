@@ -3,6 +3,7 @@ import type { GameReviewRecord, OpeningProgress } from '../domain';
 import { createBrowserStorage, PREFERENCES_STORAGE_KEY } from './browserStorage';
 import { createMemoryStorage } from './memoryStorage';
 import type { StorageRepository } from './StorageRepository';
+import { markLineDrilled, markLineLearned, toggleCourseBookmark } from '../openings/progress';
 
 const sampleReview = (overrides: Partial<GameReviewRecord> = {}): GameReviewRecord => ({
   id: 'review-1',
@@ -109,6 +110,20 @@ describe.each(adapters)('StorageRepository ($name)', ({ create }) => {
     expect(all).toHaveLength(2);
   });
 
+  it('keeps overlapping bookmark, learned and drilled updates to one Opening Course', async () => {
+    await Promise.all([
+      toggleCourseBookmark(storage, 'italian-game'),
+      markLineLearned(storage, 'italian-game', 'giuoco-piano'),
+      markLineDrilled(storage, 'italian-game', 'evans'),
+    ]);
+
+    expect(await storage.getOpeningProgress('italian-game')).toMatchObject({
+      bookmarked: true,
+      completedLineIds: ['giuoco-piano'],
+      drilledLineIds: ['evans'],
+    });
+  });
+
   it('tracks clean, assisted, and failed Puzzle attempts with streaks and deduplicated IDs', async () => {
     await storage.recordPuzzleAttempt({
       puzzleId: 'p-1',
@@ -158,6 +173,41 @@ describe('createBrowserStorage resilience', () => {
       showCoordinates: true,
       soundEnabled: true,
       defaultBoardOrientation: 'white',
+    });
+  });
+});
+
+describe('createBrowserStorage IndexedDB failures', () => {
+  it('falls back to in-memory storage when IndexedDB refuses to open', async () => {
+    const dbName = `magnum-newer-${crypto.randomUUID()}`;
+    // A database already at a newer version makes openDB(version 1) reject with VersionError.
+    await new Promise<void>((resolve, reject) => {
+      const request = indexedDB.open(dbName, 99);
+      request.onsuccess = () => {
+        request.result.close();
+        resolve();
+      };
+      request.onerror = () => reject(request.error);
+    });
+    const storage = createBrowserStorage({ dbName });
+
+    await storage.saveGameReview(sampleReview());
+    expect((await storage.listGameReviews()).map((r) => r.id)).toEqual(['review-1']);
+  });
+
+  it('fills missing Line progress arrays on legacy stored records', async () => {
+    const dbName = `magnum-legacy-${crypto.randomUUID()}`;
+    const storage = createBrowserStorage({ dbName });
+    await storage.saveOpeningProgress({
+      courseId: 'italian-game',
+      bookmarked: true,
+    } as OpeningProgress);
+
+    const next = await markLineDrilled(storage, 'italian-game', 'evans');
+    expect(next).toMatchObject({
+      bookmarked: true,
+      completedLineIds: [],
+      drilledLineIds: ['evans'],
     });
   });
 });

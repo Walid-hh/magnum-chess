@@ -32,6 +32,7 @@ export function OpeningsWorkspace() {
   useEffect(() => {
     // Handoffs this workspace sends (to Analysis or Bots) are not for it.
     if (!handoff?.courseId || handoff.sourceWorkspace === 'openings') return;
+    if (handoff.targetWorkspace && handoff.targetWorkspace !== 'openings') return;
     if (openingCatalog.get(handoff.courseId)) setSelectedCourseId(handoff.courseId);
     clearHandoff();
   }, [handoff, clearHandoff]);
@@ -40,42 +41,51 @@ export function OpeningsWorkspace() {
     let cancelled = false;
     void getStorageRepository()
       .listOpeningProgress()
-      .then((items) => {
-        if (!cancelled) {
-          setProgress(Object.fromEntries(items.map((item) => [item.courseId, item])));
-        }
-      });
+      .then(
+        (items) => {
+          if (!cancelled) {
+            setProgress(Object.fromEntries(items.map((item) => [item.courseId, item])));
+          }
+        },
+        () => {
+          // Progress unavailable (storage failure): show the catalog without it.
+        },
+      );
     return () => {
       cancelled = true;
     };
   }, []);
 
-  const storeProgress = useCallback((next: OpeningProgress) => {
-    setProgress((prev) => ({ ...prev, [next.courseId]: next }));
+  const storeProgress = useCallback((next: OpeningProgress | null) => {
+    if (next) setProgress((prev) => ({ ...prev, [next.courseId]: next }));
   }, []);
 
-  const handleToggleBookmark = useCallback(
-    async (courseId: string) => {
-      storeProgress(await toggleCourseBookmark(getStorageRepository(), courseId));
-    },
-    [storeProgress],
-  );
-
-  const handleLineLearned = useCallback(
-    async (courseId: string, lineId: string) => {
-      storeProgress(await markLineLearned(getStorageRepository(), courseId, lineId));
-    },
-    [storeProgress],
-  );
-
-  const handleDrillCompleted = useCallback(
-    async (session: DrillSession) => {
-      const next = await recordDrillCompletion(getStorageRepository(), session);
-      if (next) {
-        storeProgress(next);
+  /** Persist a progress change; a storage failure leaves the on-screen progress unchanged. */
+  const persist = useCallback(
+    async (update: Promise<OpeningProgress | null>) => {
+      try {
+        storeProgress(await update);
+      } catch {
+        // Storage unavailable: training continues without saving this change.
       }
     },
     [storeProgress],
+  );
+
+  const handleToggleBookmark = useCallback(
+    (courseId: string) => persist(toggleCourseBookmark(getStorageRepository(), courseId)),
+    [persist],
+  );
+
+  const handleLineLearned = useCallback(
+    (courseId: string, lineId: string) =>
+      persist(markLineLearned(getStorageRepository(), courseId, lineId)),
+    [persist],
+  );
+
+  const handleDrillCompleted = useCallback(
+    (session: DrillSession) => persist(recordDrillCompletion(getStorageRepository(), session)),
+    [persist],
   );
 
   const bookmarkedIds = useMemo(

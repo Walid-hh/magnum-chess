@@ -40,7 +40,12 @@ describe('PGN parsing', () => {
 
 1. e4 e5 {Open game} 2. Nf3!? (2. Bc4 Nf6 (2... Bc5 3. Qh5) 3. d3) 2... d6 $2 3. d4 1-0`);
 
-    expect(tree.headers).toEqual({ Event: 'Casual', White: 'Morphy', Black: 'Duke' });
+    expect(tree.headers).toEqual({
+      Event: 'Casual',
+      White: 'Morphy',
+      Black: 'Duke',
+      Result: '1-0',
+    });
     expect(sans(tree)).toEqual(['e4', 'e5', 'Nf3', 'd6', 'd4']);
 
     const [e4, e5, nf3, d6] = getMainLine(tree).slice(1);
@@ -64,6 +69,17 @@ describe('PGN parsing', () => {
 1... c5 2. Nf3 *`);
     expect(sans(tree)).toEqual(['c5', 'Nf3']);
   });
+
+  it('reads a header value containing "]" and a NAG glued to its move', () => {
+    const tree = mustParse('[Event "Club [Final]"]\n\n1. e4$1 e5');
+    expect(tree.headers.Event).toBe('Club [Final]');
+    expect(sans(tree)).toEqual(['e4', 'e5']);
+    expect(getMainLine(tree)[1]?.nags).toEqual([1]);
+  });
+
+  it('keeps the result of bare movetext as the Result header', () => {
+    expect(mustParse('1. e4 e5 1-0').headers).toEqual({ Result: '1-0' });
+  });
 });
 
 describe('Analysis input validation', () => {
@@ -84,6 +100,12 @@ describe('Analysis input validation', () => {
       name: 'unclosed variation',
       input: '1. e4 (1. d4 d5 2. c4',
       error: 'missing its closing ")"',
+    },
+    { name: 'a stray closing bracket', input: '1. e4 ]', error: 'unexpected "]"' },
+    {
+      name: 'variations nested too deeply',
+      input: `1. e4 ${'(1. d4 '.repeat(33)}${')'.repeat(33)}`,
+      error: 'nested deeper than 32',
     },
     { name: 'stray closing parenthesis', input: '1. e4 e5) 2. Nf3', error: 'unexpected ")"' },
     { name: 'variation before any move', input: '( 1. d4 ) 1. e4', error: 'must follow a move' },

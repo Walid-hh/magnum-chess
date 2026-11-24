@@ -34,7 +34,15 @@ export interface GameImportAdapter {
     platform: ImportPlatform,
     username: string,
     limit?: number,
+    options?: FetchRecentGamesOptions,
   ): Promise<ImportedGame[]>;
+}
+
+export interface FetchRecentGamesOptions {
+  /** Aborting rejects with an `AbortError` and cancels in-flight requests. */
+  signal?: AbortSignal;
+  /** Gives up with a network `ImportError` after this long. Defaults to 15 seconds. */
+  timeoutMs?: number;
 }
 
 export type ImportErrorCode =

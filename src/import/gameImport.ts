@@ -3,6 +3,7 @@ import {
   ImportError,
   PASTE_PGN_FALLBACK,
   type FetchLike,
+  type FetchRecentGamesOptions,
   type GameImportAdapter,
   type ImportErrorCode,
   type ImportPlatform,
@@ -13,6 +14,8 @@ import {
 export const DEFAULT_IMPORT_LIMIT = 20;
 /** Chess.com serves one archive per month; look back at most this many months. */
 export const CHESSCOM_MAX_ARCHIVES = 3;
+/** Default time limit for a whole import (all requests together). */
+export const DEFAULT_IMPORT_TIMEOUT_MS = 15_000;
 
 const USERNAME_PATTERN = /^[A-Za-z0-9][A-Za-z0-9_-]{1,29}$/;
 
@@ -45,18 +48,41 @@ function pgnHeader(pgn: string, name: string): string | undefined {
   return new RegExp(`^\\[${name} "([^"]*)"\\]`, 'm').exec(pgn)?.[1];
 }
 
+/** ISO timestamp for epoch milliseconds from an API row; the epoch for missing or bad values. */
+function isoTime(ms: unknown): string {
+  const date = new Date(typeof ms === 'number' && Number.isFinite(ms) ? ms : 0);
+  return Number.isNaN(date.getTime()) ? new Date(0).toISOString() : date.toISOString();
+}
+
+function abortError(): Error {
+  const error = new Error('The import was cancelled');
+  error.name = 'AbortError';
+  return error;
+}
+
 interface Context {
   fetch: FetchLike;
   platform: ImportPlatform;
   username: string;
+  /** Aborts on caller cancel or timeout. */
+  signal: AbortSignal;
+  /** True once the caller (not the timeout) cancelled. */
+  cancelled: () => boolean;
+}
+
+/** Map a failed or aborted request to the right error: AbortError on cancel, else `fallback`. */
+function failure(ctx: Context, fallback: ImportErrorCode, detail?: string): Error {
+  if (ctx.cancelled()) return abortError();
+  if (ctx.signal.aborted) return importError('network', ctx.platform, ctx.username);
+  return importError(fallback, ctx.platform, ctx.username, detail);
 }
 
 async function request(ctx: Context, url: string, init?: RequestInit): Promise<Response> {
   let response: Response;
   try {
-    response = await ctx.fetch(url, init);
+    response = await ctx.fetch(url, { ...init, signal: ctx.signal });
   } catch {
-    throw importError('network', ctx.platform, ctx.username);
+    throw failure(ctx, 'network');
   }
   if (response.ok) return response;
   if (response.status === 404 || response.status === 410) {
@@ -70,7 +96,7 @@ async function readJson<T>(ctx: Context, response: Response): Promise<T> {
   try {
     return (await response.json()) as T;
   } catch {
-    throw importError('unknown', ctx.platform, ctx.username, 'malformed JSON');
+    throw failure(ctx, 'unknown', 'malformed JSON');
   }
 }
 
@@ -125,9 +151,12 @@ function chesscomTimeControl(raw: string | undefined): string {
 }
 
 /** Normalize one Chess.com archive game; `null` for variants and games without a PGN. */
-export function normalizeChesscomGame(game: ChesscomGame): ImportedGame | null {
-  if (!game.pgn || (game.rules && game.rules !== 'chess')) return null;
-  const url = game.url ?? '';
+export function normalizeChesscomGame(game: ChesscomGame | null): ImportedGame | null {
+  if (!game || typeof game !== 'object') return null;
+  if (typeof game.pgn !== 'string' || !game.pgn || (game.rules && game.rules !== 'chess')) {
+    return null;
+  }
+  const url = typeof game.url === 'string' ? game.url : '';
   const id = game.uuid ?? url.split('/').pop() ?? '';
   return {
     id: `chesscom:${id}`,
@@ -136,25 +165,55 @@ export function normalizeChesscomGame(game: ChesscomGame): ImportedGame | null {
     black: chesscomPlayer(game.black, pgnHeader(game.pgn, 'Black') ?? 'Black'),
     result: chesscomResult(game, game.pgn),
     timeControl: chesscomTimeControl(game.time_control),
-    playedAt: new Date((game.end_time ?? 0) * 1000).toISOString(),
+    playedAt: isoTime(typeof game.end_time === 'number' ? game.end_time * 1000 : 0),
     pgn: game.pgn,
     url,
   };
 }
 
+/** Only fetch archive URLs that point at Chess.com's public player API. */
+function isChesscomArchiveUrl(value: unknown): value is string {
+  if (typeof value !== 'string') return false;
+  try {
+    const url = new URL(value);
+    return (
+      url.protocol === 'https:' &&
+      url.hostname === 'api.chess.com' &&
+      url.pathname.startsWith('/pub/player/')
+    );
+  } catch {
+    return false;
+  }
+}
+
+/** Normalize each row on its own so one malformed row never aborts the whole import. */
+function normalizeRows<T>(rows: unknown, normalize: (row: T) => ImportedGame | null) {
+  if (!Array.isArray(rows)) return [];
+  const games: ImportedGame[] = [];
+  for (const row of rows) {
+    try {
+      const game = normalize(row as T);
+      if (game) games.push(game);
+    } catch {
+      // Skip the malformed row.
+    }
+  }
+  return games;
+}
+
 async function fetchChesscom(ctx: Context, limit: number): Promise<ImportedGame[]> {
   const user = encodeURIComponent(ctx.username.toLowerCase());
   const index = await request(ctx, `https://api.chess.com/pub/player/${user}/games/archives`);
-  const { archives } = await readJson<{ archives?: string[] }>(ctx, index);
-  const recent = (archives ?? []).slice(-CHESSCOM_MAX_ARCHIVES).reverse();
+  const body = await readJson<{ archives?: unknown } | null>(ctx, index);
+  const archives = Array.isArray(body?.archives) ? body.archives : [];
+  const recent = archives.filter(isChesscomArchiveUrl).slice(-CHESSCOM_MAX_ARCHIVES).reverse();
   const games: ImportedGame[] = [];
   for (const archiveUrl of recent) {
     const archive = await request(ctx, archiveUrl);
-    const { games: raw } = await readJson<{ games?: ChesscomGame[] }>(ctx, archive);
-    const normalized = (raw ?? [])
-      .map(normalizeChesscomGame)
-      .filter((game): game is ImportedGame => game !== null)
-      .sort((a, b) => b.playedAt.localeCompare(a.playedAt));
+    const raw = await readJson<{ games?: unknown } | null>(ctx, archive);
+    const normalized = normalizeRows(raw?.games, normalizeChesscomGame).sort((a, b) =>
+      b.playedAt.localeCompare(a.playedAt),
+    );
     games.push(...normalized);
     if (games.length >= limit) break;
   }
@@ -200,8 +259,11 @@ function lichessResult(game: LichessGame): string {
 }
 
 /** Normalize one Lichess game export; `null` for variants and games without a PGN. */
-export function normalizeLichessGame(game: LichessGame): ImportedGame | null {
-  if (!game.id || !game.pgn) return null;
+export function normalizeLichessGame(game: LichessGame | null): ImportedGame | null {
+  if (!game || typeof game !== 'object') return null;
+  if (typeof game.id !== 'string' || !game.id || typeof game.pgn !== 'string' || !game.pgn) {
+    return null;
+  }
   if (game.variant && !LICHESS_VARIANTS.has(game.variant)) return null;
   const clock = game.clock;
   const timeControl =
@@ -217,7 +279,7 @@ export function normalizeLichessGame(game: LichessGame): ImportedGame | null {
     black: lichessPlayer(game.players?.black, 'Black'),
     result: lichessResult(game),
     timeControl,
-    playedAt: new Date(game.lastMoveAt ?? game.createdAt ?? 0).toISOString(),
+    playedAt: isoTime(game.lastMoveAt ?? game.createdAt),
     pgn: game.pgn.trim(),
     url: `https://lichess.org/${game.id}`,
   };
@@ -225,20 +287,17 @@ export function normalizeLichessGame(game: LichessGame): ImportedGame | null {
 
 /** Parse a Lichess NDJSON game export, skipping blank lines and variant games. */
 export function parseLichessNdjson(text: string): ImportedGame[] {
-  const games: ImportedGame[] = [];
+  const rows: unknown[] = [];
   for (const line of text.split('\n')) {
     const trimmed = line.trim();
     if (!trimmed) continue;
-    let parsed: LichessGame;
     try {
-      parsed = JSON.parse(trimmed) as LichessGame;
+      rows.push(JSON.parse(trimmed));
     } catch {
       continue;
     }
-    const game = normalizeLichessGame(parsed);
-    if (game) games.push(game);
   }
-  return games;
+  return normalizeRows(rows, normalizeLichessGame);
 }
 
 async function fetchLichess(ctx: Context, limit: number): Promise<ImportedGame[]> {
@@ -249,7 +308,7 @@ async function fetchLichess(ctx: Context, limit: number): Promise<ImportedGame[]
   try {
     text = await response.text();
   } catch {
-    throw importError('network', ctx.platform, ctx.username);
+    throw failure(ctx, 'network');
   }
   return parseLichessNdjson(text).slice(0, limit);
 }
@@ -265,17 +324,40 @@ export interface GameImportAdapterOptions {
 export function createGameImportAdapter(options: GameImportAdapterOptions = {}): GameImportAdapter {
   const fetchImpl: FetchLike = options.fetch ?? ((input, init) => globalThis.fetch(input, init));
   return {
-    async fetchRecentGames(platform, rawUsername, limit = DEFAULT_IMPORT_LIMIT) {
+    async fetchRecentGames(
+      platform,
+      rawUsername,
+      limit = DEFAULT_IMPORT_LIMIT,
+      requestOptions: FetchRecentGamesOptions = {},
+    ) {
       const username = rawUsername.trim();
       if (!USERNAME_PATTERN.test(username)) {
         throw importError('invalid-username', platform, username);
       }
-      const ctx: Context = { fetch: fetchImpl, platform, username };
-      const max = Math.max(1, Math.floor(limit));
-      const games =
-        platform === 'chesscom' ? await fetchChesscom(ctx, max) : await fetchLichess(ctx, max);
-      if (games.length === 0) throw importError('empty', platform, username);
-      return games;
+      const { signal: callerSignal, timeoutMs = DEFAULT_IMPORT_TIMEOUT_MS } = requestOptions;
+      if (callerSignal?.aborted) throw abortError();
+      const controller = new AbortController();
+      const onCallerAbort = () => controller.abort();
+      callerSignal?.addEventListener('abort', onCallerAbort);
+      const timer = setTimeout(() => controller.abort(), timeoutMs);
+      const ctx: Context = {
+        fetch: fetchImpl,
+        platform,
+        username,
+        signal: controller.signal,
+        cancelled: () => callerSignal?.aborted === true,
+      };
+      try {
+        const max = Math.max(1, Math.floor(limit));
+        const games =
+          platform === 'chesscom' ? await fetchChesscom(ctx, max) : await fetchLichess(ctx, max);
+        if (ctx.cancelled()) throw abortError();
+        if (games.length === 0) throw importError('empty', platform, username);
+        return games;
+      } finally {
+        clearTimeout(timer);
+        callerSignal?.removeEventListener('abort', onCallerAbort);
+      }
     },
   };
 }

@@ -1,7 +1,8 @@
-import { useEffect, useMemo } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { ArrowRight, Lightbulb, RotateCcw, Search, SkipForward } from 'lucide-react';
 import { ChessBoard, type BoardMoveEvent } from '../components/board';
-import { SKILL_LEVELS, type SkillLevel } from '../domain';
+import { movesToPgn } from '../bots/pgn';
+import { SKILL_LEVELS, type BoardOrientation, type SkillLevel } from '../domain';
 import {
   getAttemptResult,
   getHintShapes,
@@ -44,18 +45,24 @@ function feedbackFor(session: PuzzleSession, showingWrongMove: boolean) {
 
 export function PuzzlesWorkspace() {
   const preferences = useAppStore((s) => s.preferences);
-  const setHandoff = useAppStore((s) => s.setHandoff);
-  const setWorkspace = useAppStore((s) => s.setWorkspace);
+  const navigateWithHandoff = useAppStore((s) => s.navigateWithHandoff);
   const setShowCoordinates = useAppStore((s) => s.setShowCoordinates);
   const setSoundEnabled = useAppStore((s) => s.setSoundEnabled);
   const handoff = useAppStore((s) => s.handoff);
   const clearHandoff = useAppStore((s) => s.clearHandoff);
   const trainer = usePuzzleTrainer();
   const { session, filter, stats, setFilter } = trainer;
+  // A manual board flip applies only to the Puzzle it was made on.
+  const [flip, setFlip] = useState<{ puzzleId: string; orientation: BoardOrientation } | null>(
+    null,
+  );
+  const boardOrientation =
+    session && flip?.puzzleId === session.puzzle.id ? flip.orientation : session?.playerColor;
 
   useEffect(() => {
     // Handoffs this workspace sends (to Analysis) are not for it.
     if (!handoff || handoff.sourceWorkspace === 'puzzles') return;
+    if (handoff.targetWorkspace && handoff.targetWorkspace !== 'puzzles') return;
     if (!handoff.puzzlePack && !handoff.puzzleTheme) return;
     const theme = (PUZZLE_THEMES as readonly string[]).includes(handoff.puzzleTheme ?? '')
       ? (handoff.puzzleTheme as PuzzleTheme)
@@ -77,13 +84,16 @@ export function PuzzlesWorkspace() {
 
   const openInAnalysis = () => {
     if (!session || !puzzle) return;
-    setHandoff({
+    navigateWithHandoff('analysis', {
       fen: session.fen,
+      pgn: movesToPgn(
+        puzzle.fen,
+        session.history.map((move) => move.san),
+      ),
       orientation: session.playerColor,
       sourceWorkspace: 'puzzles',
       label: puzzle.classic ? puzzle.classic.title : `Puzzle ${puzzle.id}`,
     });
-    setWorkspace('analysis');
   };
 
   const feedback = session ? feedbackFor(session, showingWrongMove) : null;
@@ -166,7 +176,10 @@ export function PuzzlesWorkspace() {
           <div className="grid gap-2">
             <ChessBoard
               fen={trainer.displayFen ?? session.fen}
-              orientation={session.playerColor}
+              orientation={boardOrientation ?? session.playerColor}
+              onOrientationChange={(orientation) =>
+                setFlip({ puzzleId: session.puzzle.id, orientation })
+              }
               interactive={session.status === 'playing' && !showingWrongMove}
               allowedColor={session.playerColor}
               lastMove={session.lastMove ?? undefined}

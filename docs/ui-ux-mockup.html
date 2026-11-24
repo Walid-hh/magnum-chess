@@ -1,496 +1,1365 @@
 <!doctype html>
 <html lang="en">
-<head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Magnum-Chess</title>
-<style>
-:root{color-scheme:dark}
-*{box-sizing:border-box}
-html,body{margin:0;padding:0;background:none}
-body{font:14px/1.5 system-ui,sans-serif}
-button,select{font:inherit;color:inherit}
-button,select{cursor:pointer}
-button:focus-visible,select:focus-visible{outline:2px solid var(--gold);outline-offset:3px}
-button:disabled{opacity:.44;cursor:default}
-.app{--bg:#191917;--rail:#20201d;--panel:#23231f;--raised:#2d2c26;--line:#3b392f;--ink:#f4ede0;--muted:#bcb3a3;--gold:#e6bd7b;--on-gold:#241d13;--board-light:#dfc398;--board-dark:#9c6b4d;--radius:12px;max-width:1340px;margin:auto;background:var(--bg);color:var(--ink);border:1px solid var(--line);border-radius:var(--radius,12px);overflow:hidden}
-.app[data-theme="light"]{color-scheme:light;--bg:#f5efe5;--rail:#ebe2d3;--panel:#fffaf2;--raised:#eee4d5;--line:#d7c9b4;--ink:#2d251c;--muted:#635749;--gold:#865522;--on-gold:#fff7eb}
-header{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:14px 22px;background:var(--rail);border-bottom:1px solid var(--line)}
-.brand{display:flex;align-items:center;gap:10px;font-family:Georgia,serif;font-size:21px;font-weight:bold;white-space:nowrap}
-.mark{display:grid;place-items:center;width:36px;height:36px;color:var(--on-gold);background:var(--gold);border-radius:9px;font:26px Georgia,serif}
-.header-tools,.row,.tabs,.filters,.action-row{display:flex;align-items:center;flex-wrap:wrap;gap:9px}
-.status,.tag{display:inline-flex;align-items:center;gap:7px;border:1px solid var(--line);border-radius:100px;padding:3px 9px;font-size:11px;font-weight:650;color:var(--muted)}
-.dot{background:#83a86c;border-radius:50%;width:7px;height:7px}
-.shell{display:grid;grid-template-columns:190px minmax(0,1fr)}
-aside{background:var(--rail);border-right:1px solid var(--line);padding:19px 11px;display:flex;flex-direction:column;justify-content:space-between;gap:20px}
-nav{display:flex;flex-direction:column;gap:4px}
-nav button,.quiet,.primary,.tab,select{border:1px solid var(--line);background:var(--raised);border-radius:8px;min-height:36px;padding:7px 12px;font-weight:650}
-nav button{text-align:left;background:none;border-color:transparent;color:var(--muted);white-space:nowrap}
-nav button:hover,nav button[aria-current="page"],.tab[aria-pressed="true"]{border-color:var(--line);background:var(--raised);color:var(--gold)}
-.nav-icon{display:inline-block;width:23px;color:var(--gold)}
-.primary{background:var(--gold);border-color:var(--gold);color:var(--on-gold)}
-.quiet:hover,.primary:hover,.tab:hover{filter:brightness(1.12)}
-.local{border-top:1px solid var(--line);margin:0 6px;padding:14px 0 0;font-size:11px;color:var(--muted)}
-.local strong{display:block;color:var(--ink);font-size:12px}
-main{min-width:0;padding:clamp(16px,3vw,38px)}
-h1,h2,h3,p{margin:0}
-h1,h2,h3{font-family:Georgia,serif;font-weight:normal;line-height:1.08}
-h1{font-size:clamp(37px,5vw,65px);letter-spacing:-.045em}
-h2{font-size:28px;letter-spacing:-.025em}
-h3{font-size:22px}
-p,.muted{color:var(--muted)}
-.eyebrow{font-size:10px;text-transform:uppercase;letter-spacing:.17em;font-weight:800;color:var(--gold)}
-.heading{display:grid;gap:8px;margin-bottom:22px}
-.hero{display:grid;grid-template-columns:minmax(0,1.2fr) minmax(0,.8fr);align-items:center;gap:22px;background:radial-gradient(ellipse at 100% 30%,var(--raised),transparent 78%),var(--panel);border:1px solid var(--line);border-radius:var(--radius);padding:clamp(18px,3vw,32px)}
-.hero-copy,.stack{display:grid;gap:12px;align-content:start}
-.hero h2{font-size:clamp(29px,4vw,50px);line-height:1.03}
-.hero-board{width:min(100%,254px);justify-self:end;box-shadow:0 12px 24px #0004;border:4px solid var(--line);border-radius:6px;overflow:hidden}
-.section-head{margin:26px 0 12px;display:flex;align-items:center;justify-content:space-between;gap:8px}
-.cards{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px}
-.card,.panel{min-width:0;background:var(--panel);border:1px solid var(--line);border-radius:var(--radius);padding:16px}
-.card{display:grid;align-content:start;gap:10px}
-.card button{justify-self:start}
-.metric{font:32px/1 Georgia,serif;color:var(--gold)}
-.spar-banner{margin-top:12px;display:flex;align-items:center;justify-content:space-between;gap:14px}
-.filters{margin-bottom:16px;gap:14px}
-.filters label{display:grid;gap:4px;font-size:12px;color:var(--muted)}
-.workspace{display:grid;grid-template-columns:minmax(0,1.22fr) minmax(0,1fr);gap:16px;align-items:start}
-.board-wrap{min-width:0;max-width:560px}
-.board{display:grid;grid-template-columns:repeat(8,minmax(0,1fr));position:relative;aspect-ratio:1;border-radius:5px;overflow:hidden;isolation:isolate;container-type:inline-size}
-.square{border:0;border-radius:0;min-width:0;padding:0;position:relative;display:grid;place-items:center;line-height:1;background:var(--board-light);color:#593a25}
-.square.dark{background:var(--board-dark);color:#fff1d4}
-.square.selected,.square.highlight{box-shadow:inset 0 0 0 3px #f6dc66;background:#ac8d44}
-.square.target::after{content:"";width:23%;aspect-ratio:1;border-radius:50%;background:#30261588;position:absolute}
-.square:focus-visible{outline-offset:-3px;z-index:2}
-.piece{font-family:"DejaVu Sans","Segoe UI Symbol",serif;font-size:9.8cqw;user-select:none}
-.white-piece{color:#fff5dd;text-shadow:0 1px 1px #292016,1px 0 #292016,-1px 0 #292016,0 -1px #292016}
-.black-piece{color:#28221c;text-shadow:0 1px #ead0a068}
-.coord{position:absolute;font-size:2.8cqw;font-weight:800}
-.file{bottom:3px;right:3px}.rank{top:3px;left:3px}
-.arrows{position:absolute;inset:0;width:100%;height:100%;pointer-events:none;z-index:1}
-.board-meta{display:flex;justify-content:space-between;align-items:center;gap:8px;margin-top:9px;color:var(--muted);font-size:12px}
-.board-meta output{font-weight:700;color:var(--gold)}
-.move-list{display:grid;grid-template-columns:repeat(auto-fit,minmax(58px,1fr));gap:5px}
-.move-list button,.review-move{min-width:0;border:1px solid var(--line);background:var(--raised);border-radius:6px;padding:5px 6px}
-.move-list button[aria-pressed="true"],.review-move[aria-pressed="true"]{outline:1px solid var(--gold);outline-offset:-1px;color:var(--gold)}
-details{border-top:1px solid var(--line);padding-top:9px}
-summary{cursor:pointer;font-weight:750}
-details p{margin-top:6px}
-.review-board{display:grid;grid-template-columns:19px minmax(0,1fr);gap:7px}
-.eval{position:relative;background:#34302a;border:1px solid #695846;border-radius:5px;overflow:hidden}
-.eval-fill{position:absolute;bottom:0;width:100%;background:#f4e5cc}
-.eval strong{position:absolute;bottom:5px;left:50%;transform:translateX(-50%);color:#2d251c;font-size:8px}
-.review-list{display:grid;gap:4px;grid-template-columns:repeat(2,minmax(0,1fr))}
-.review-move{display:flex;justify-content:space-between;align-items:center;gap:3px;font-size:11px;text-align:left}
-.class{color:var(--gold);font-weight:750;font-size:10px}.class[data-tone="good"]{color:#a6ca8d}.class[data-tone="bad"]{color:#f0a48e}
-[data-theme="light"] .class[data-tone="good"]{color:#3c672e}
-[data-theme="light"] .class[data-tone="bad"]{color:#923d2b}
-.chart{display:block;width:100%;background:var(--raised);border-radius:6px;color:var(--gold)}
-.hints{margin:0;padding-left:20px;color:var(--muted)}
-.hints li+li{margin-top:5px}
-.bot-choice[aria-pressed="true"]{border-color:var(--gold);color:var(--gold)}
-.bot-icon{font-size:30px;color:var(--gold);line-height:1}
-@media(max-width:900px){.shell{grid-template-columns:minmax(0,1fr)}aside{padding:7px 12px;border-right:0;border-bottom:1px solid var(--line)}nav{flex-direction:row;flex-wrap:wrap}.local{display:none}.workspace{grid-template-columns:minmax(0,1.12fr) minmax(0,1fr)}}
-@media(max-width:560px){header{padding:11px 12px;flex-wrap:wrap}.brand{font-size:18px}.mark{width:29px;height:29px;font-size:22px}nav button{font-size:12px;padding:5px 7px;min-height:30px}.nav-icon{display:none}.cards,.workspace{grid-template-columns:minmax(0,1fr)}.hero{gap:11px}.hero .eyebrow{letter-spacing:.08em}.spar-banner{flex-wrap:wrap}.board-wrap{width:100%;max-width:420px}.review-move{font-size:12px}}
-</style>
-</head>
-<body>
-<div class="app" id="app" data-theme="dark">
-<header>
-  <div class="brand"><span class="mark" aria-hidden="true">♞</span> Magnum-Chess</div>
-  <div class="header-tools"><span class="status"><span class="dot"></span>Offline ready</span><span class="status" title="Stockfish WASM runs in a pool of 2–4 single-threaded Web Workers in the product design. This mockup uses illustrative evaluations.">Stockfish WASM · Preview</span><button class="quiet" data-action="theme" aria-label="Switch to light theme">☀</button></div>
-</header>
-<div class="shell">
-  <aside><nav aria-label="Workspaces" id="nav"></nav><div class="local"><strong>Local progress</strong>Saved in this browser</div></aside>
-  <main id="view"></main>
-</div>
-</div>
-<script>
-"use strict";
-const start = "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR";
-const opera = [
-  ["e2e4","e4","Claim the center and open the bishop’s diagonal."],["e7e5","e5","Black takes an equal share of the center."],
-  ["g1f3","Nf3","Develop with an attack on e5."],["d7d6","d6","Defend e5 and keep the position compact."],
-  ["d2d4","d4","Challenge Black’s central pawn."],["c8g4","Bg4","Pin the knight to the queen."],
-  ["d4e5","dxe5","Open the d-file while Black’s king is still central."],["g4f3","Bxf3","Remove the knight before recovering the pawn."],
-  ["d1f3","Qxf3","Recapture and put pressure on f7."],["d6e5","dxe5","Restore the center with the d-pawn."],
-  ["f1c4","Bc4","Develop the bishop with a direct threat against f7."],["g8f6","Nf6","Develop a defender and interrupt the queen’s diagonal."],
-  ["f3b3","Qb3","Attack f7 and b7 at the same time."],["d8e7","Qe7","Cover f7 and offer the b7 pawn."],
-  ["b1c3","Nc3","Bring the last knight into play."],["c7c6","c6","Give the queen a retreat square and cover d5."],
-  ["c1g5","Bg5","Pin the knight and prepare to castle queenside."],["b7b5","b5","Attack the bishop on c4 and gain queenside space."],
-  ["c3b5","Nxb5","Sacrifice the knight to open files around the king."],["c6b5","cxb5","Accept the sacrifice and open the c-file."],
-  ["c4b5","Bxb5+","Check along the diagonal."],["b8d7","Nbd7","Block the check with the knight."],
-  ["e1c1","O-O-O","Bring a rook onto the open d-file."],["a8d8","Rd8","Contest the d-file."],
-  ["d1d7","Rxd7","Remove the defender on d7."],["d8d7","Rxd7","Recapture with the rook."],
-  ["h1d1","Rd1","Bring the second rook into the attack."],["e7e6","Qe6","Bring the queen closer to the defense."],
-  ["b5d7","Bxd7+","Clear b5 for the queen."],["f6d7","Nxd7","Deflect the knight from f6."],
-  ["b3b8","Qb8+","Sacrifice the queen to draw the knight off d7."],["d7b8","Nxb8","The knight takes the queen."],
-  ["d1d8","Rd8#","The bishop protects the rook on d8 and the king has no escape."]
-];
-const italian = [
-  ...opera.slice(0,3),["b8c6","Nc6","Defend e5 while developing a knight."],
-  ["f1c4","Bc4","Aim at f7 before Black castles."],["f8c5","Bc5","Black mirrors the bishop and eyes f2."],
-  ["c2c3","c3","Prepare d4 with a pawn ready to recapture."],["g8f6","Nf6","Attack e4 before White can play d4."],
-  ["d2d4","d4","Build a broad center and gain time on the bishop."],["e5d4","exd4","Black opens the center."]
-];
-const sicilian = [
-  opera[0],["c7c5","c5","Fight for d4 with the c-pawn."],opera[2],["d7d6","d6","Support a future knight on f6."],
-  ["d2d4","d4","White opens the center."],["c5d4","cxd4","Trade the c-pawn for White’s central pawn."],
-  ["f3d4","Nxd4","White centralizes the knight."],["g8f6","Nf6","Target e4 and develop."],
-  ["b1c3","Nc3","White defends e4."],["a7a6","a6","Keep White’s knights off b5 and prepare …b5."]
-];
-const italianModel = [...italian.slice(0,6),["b2b4","b4","Evans Gambit. Offer a pawn to gain time for c3 and d4."],["c5b4","Bxb4","Black accepts the pawn."],["c2c3","c3","Attack the bishop while preparing d4."],["b4e7","Be7","Black retreats and prepares to castle."],["d2d4","d4","Open the center before Black can castle."],["c6a5","Na5","Counterattack against the bishop."],["c4e2","Be2","Keep the bishop while preserving the center."],["e5d4","exd4","Black takes on d4."],["d1d4","Qxd4","Recapture and centralize the queen."]];
-const sicilianModel = [...sicilian,["c1g5","Bg5","Pin the f6 knight and prepare f4."],["e7e6","e6","Open the bishop’s diagonal and reinforce d5."],["f2f4","f4","Gain space and threaten e5."],["d8b6","Qb6","Attack b2 and pressure the knight on d4."],["d1d2","Qd2","Protect the knight and offer the b2 pawn."],["b6b2","Qxb2","Black takes the pawn and invites a rook attack."]];
-const courses = [
-  {name:"Italian Game",side:"White",level:"Beginner",line:"Giuoco Piano",moves:italian,plan:"Develop toward f7, then use c3 and d4 to open the center while the bishop is active.",game:"Kasparov–Anand · Riga, 1995",model:italianModel},
-  {name:"Philidor Defense",side:"Black",level:"Intermediate",line:"Early bishop pin",moves:opera.slice(0,10),plan:"Hold e5 with d6. Develop the kingside before committing to a pin or opening the d-file.",game:"Morphy–Duke of Brunswick and Count Isouard · Paris, 1858",model:opera},
-  {name:"Sicilian Defense",side:"Black",level:"Advanced",line:"Najdorf Variation",moves:sicilian,plan:"Trade the c-pawn for d4, then use …a6 to prepare queenside expansion and contest the c-file.",game:"Fischer–Spassky · Reykjavík, 1972 · Game 11",model:sicilianModel}
-];
-const levels = ["Beginner","Intermediate","Advanced"];
-const navItems = [["hub","Training Hub","◈"],["catalog","Opening Catalog","▤"],["review","Game Review","◒"],["puzzle","Puzzles","✦"],["bot","Bot Sparring","♞"]];
-const classifications = ["Book","Book","Best","Good","Best","Inaccuracy","Best","Mistake","Best","Good","Best","Good","Best","Inaccuracy","Good","Good","Best","Blunder","Brilliant","Miss","Best","Good","Best","Good","Brilliant","Best","Best","Mistake","Best","Best","Brilliant","Best","Best"];
-const evaluations = [0.2,0.2,0.2,0.3,0.4,0.7,0.8,1.1,1.0,1.1,1.2,1.0,1.2,1.8,1.6,1.7,1.9,3.6,3.7,5.2,5.2,5.4,5.4,5.5,5.5,5.5,5.6,7.3,7.3,8.4,8.4,8.4,10];
-const files = "abcdefgh";
-const glyph = {p:"♟",n:"♞",b:"♝",r:"♜",q:"♛",k:"♚"};
-const puzzleStart = "6k1/5ppp/8/8/8/8/5PPP/4R1K1";
-let progress = {};
-try { progress = JSON.parse(localStorage.getItem("magnum-chess-preview") || "{}") || {}; } catch {}
-function save(key,value) {
-  progress[key] = value;
-  try { localStorage.setItem("magnum-chess-preview",JSON.stringify(progress)); } catch {}
-}
-const app = document.querySelector("#app");
-const view = document.querySelector("#view");
-const nav = document.querySelector("#nav");
-app.dataset.theme = progress.theme === "light" ? "light" : "dark";
-const state = {view:"hub",course:0,mode:"learn",model:false,ply:0,side:"",level:"",review:18,retry:false,hint:0,puzzleDone:false,bot:0,botSide:"White",spar:false,sparStatus:"",selected:"",feedback:""};
-function go(page) {
-  Object.assign(state,{view:page,selected:"",feedback:"",retry:false});
-  render();
-  view.querySelector("h1")?.focus({preventScroll:true});
-}
-function fromFen(fen) {
-  const board = {};
-  fen.split("/").forEach((row,index) => {
-    let file = 0;
-    for (const entry of row) {
-      if (/\d/.test(entry)) file += Number(entry);
-      else board[files[file++] + (8-index)] = entry;
-    }
-  });
-  return board;
-}
-function apply(board,move) {
-  const from = move.slice(0,2), to = move.slice(2,4), piece = board[from];
-  if (piece?.toLowerCase() === "k" && from[0] === "e" && ["c","g"].includes(to[0])) {
-    const row = from[1], queenSide = to[0] === "c", rook = (queenSide ? "a" : "h") + row;
-    board[(queenSide ? "d" : "f") + row] = board[rook];
-    delete board[rook];
-  }
-  board[to] = piece;
-  delete board[from];
-  return board;
-}
-function position(moves,ply) {
-  return moves.slice(0,ply).reduce((board,[move]) => apply(board,move),fromFen(start));
-}
-function boardHTML(board,{arrow="",interactive=false,flip=false,highlight="",label="Chessboard",targets=[]} = {}) {
-  const columns = flip ? [...files].reverse() : [...files];
-  const rows = flip ? [1,2,3,4,5,6,7,8] : [8,7,6,5,4,3,2,1];
-  const pieceNames = {p:"pawn",n:"knight",b:"bishop",r:"rook",q:"queen",k:"king"};
-  const squares = rows.flatMap((rank,y) => columns.map((file,x) => {
-    const square = file + rank, piece = board[square], white = piece && piece === piece.toUpperCase();
-    const cls = ["square",(x+y)%2 ? "dark" : "",state.selected === square && interactive ? "selected" : "",highlight === square ? "highlight" : "",targets.includes(square) ? "target" : ""].join(" ");
-    const inside = `${piece ? `<span class="piece ${white ? "white-piece" : "black-piece"}" aria-hidden="true">${glyph[piece.toLowerCase()]}</span>` : ""}${x===0 ? `<span class="coord rank" aria-hidden="true">${rank}</span>` : ""}${y===7 ? `<span class="coord file" aria-hidden="true">${file}</span>` : ""}`;
-    const name = piece ? `${square}, ${white ? "White" : "Black"} ${pieceNames[piece.toLowerCase()]}` : `${square}, empty`;
-    return interactive ? `<button class="${cls}" data-square="${square}" aria-label="${name}" aria-pressed="${state.selected === square}">${inside}</button>` : `<div class="${cls}" role="img" aria-label="${name}">${inside}</div>`;
-  })).join("");
-  const center = square => [columns.indexOf(square[0])*10+5,rows.indexOf(Number(square[1]))*10+5];
-  let overlay = "";
-  if (arrow) {
-    const [x1,y1] = center(arrow.slice(0,2)), [x2,y2] = center(arrow.slice(2,4));
-    overlay = `<svg class="arrows" viewBox="0 0 80 80" aria-hidden="true"><defs><marker id="arrowhead" markerWidth="3.6" markerHeight="3.6" refX="2.9" refY="1.8" orient="auto"><path d="M0 0 3.6 1.8 0 3.6Z" fill="#f7d06e"/></marker></defs><path d="M${x1} ${y1}L${x2} ${y2}" stroke="#f7d06e" stroke-width="2.7" opacity=".9" stroke-linecap="round" marker-end="url(#arrowhead)"/></svg>`;
-  }
-  return `<div class="board" role="group" aria-label="${label}">${squares}${overlay}</div>`;
-}
-const button = (label,action,cls="quiet",attributes="") => `<button class="${cls}" data-action="${action}" ${attributes}>${label}</button>`;
-const heading = (title,copy="") => `<div class="heading"><h1 tabindex="-1">${title}</h1>${copy ? `<p>${copy}</p>` : ""}</div>`;
-const tags = (...labels) => labels.map(label => `<span class="tag">${label}</span>`).join(" ");
-const meta = content => `<div class="board-meta"><output aria-live="polite">${state.feedback || content}</output></div>`;
-function hub() {
-  return `${heading("Training Hub","Your training and progress stay on this device.")}
-  <section class="hero"><div class="hero-copy"><span class="eyebrow">Opening Course · White</span><h2>Italian Game</h2><p>Develop toward f7 and learn when to open the center with d4.</p><div class="action-row">${button("Open Opening Course →","course:0","primary")}</div></div><div class="hero-board">${boardHTML(position(italian,6),{arrow:"c2c3",label:"Italian Game position"})}</div></section>
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Magnum-Chess</title>
+    <style>
+      :root {
+        color-scheme: dark;
+      }
+      * {
+        box-sizing: border-box;
+      }
+      html,
+      body {
+        margin: 0;
+        padding: 0;
+        background: none;
+      }
+      body {
+        font:
+          14px/1.5 system-ui,
+          sans-serif;
+      }
+      button,
+      select {
+        font: inherit;
+        color: inherit;
+      }
+      button,
+      select {
+        cursor: pointer;
+      }
+      button:focus-visible,
+      select:focus-visible {
+        outline: 2px solid var(--gold);
+        outline-offset: 3px;
+      }
+      button:disabled {
+        opacity: 0.44;
+        cursor: default;
+      }
+      .app {
+        --bg: #191917;
+        --rail: #20201d;
+        --panel: #23231f;
+        --raised: #2d2c26;
+        --line: #3b392f;
+        --ink: #f4ede0;
+        --muted: #bcb3a3;
+        --gold: #e6bd7b;
+        --on-gold: #241d13;
+        --board-light: #dfc398;
+        --board-dark: #9c6b4d;
+        --radius: 12px;
+        max-width: 1340px;
+        margin: auto;
+        background: var(--bg);
+        color: var(--ink);
+        border: 1px solid var(--line);
+        border-radius: var(--radius, 12px);
+        overflow: hidden;
+      }
+      .app[data-theme='light'] {
+        color-scheme: light;
+        --bg: #f5efe5;
+        --rail: #ebe2d3;
+        --panel: #fffaf2;
+        --raised: #eee4d5;
+        --line: #d7c9b4;
+        --ink: #2d251c;
+        --muted: #635749;
+        --gold: #865522;
+        --on-gold: #fff7eb;
+      }
+      header {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 12px;
+        padding: 14px 22px;
+        background: var(--rail);
+        border-bottom: 1px solid var(--line);
+      }
+      .brand {
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        font-family: Georgia, serif;
+        font-size: 21px;
+        font-weight: bold;
+        white-space: nowrap;
+      }
+      .mark {
+        display: grid;
+        place-items: center;
+        width: 36px;
+        height: 36px;
+        color: var(--on-gold);
+        background: var(--gold);
+        border-radius: 9px;
+        font:
+          26px Georgia,
+          serif;
+      }
+      .header-tools,
+      .row,
+      .tabs,
+      .filters,
+      .action-row {
+        display: flex;
+        align-items: center;
+        flex-wrap: wrap;
+        gap: 9px;
+      }
+      .status,
+      .tag {
+        display: inline-flex;
+        align-items: center;
+        gap: 7px;
+        border: 1px solid var(--line);
+        border-radius: 100px;
+        padding: 3px 9px;
+        font-size: 11px;
+        font-weight: 650;
+        color: var(--muted);
+      }
+      .dot {
+        background: #83a86c;
+        border-radius: 50%;
+        width: 7px;
+        height: 7px;
+      }
+      .shell {
+        display: grid;
+        grid-template-columns: 190px minmax(0, 1fr);
+      }
+      aside {
+        background: var(--rail);
+        border-right: 1px solid var(--line);
+        padding: 19px 11px;
+        display: flex;
+        flex-direction: column;
+        justify-content: space-between;
+        gap: 20px;
+      }
+      nav {
+        display: flex;
+        flex-direction: column;
+        gap: 4px;
+      }
+      nav button,
+      .quiet,
+      .primary,
+      .tab,
+      select {
+        border: 1px solid var(--line);
+        background: var(--raised);
+        border-radius: 8px;
+        min-height: 36px;
+        padding: 7px 12px;
+        font-weight: 650;
+      }
+      nav button {
+        text-align: left;
+        background: none;
+        border-color: transparent;
+        color: var(--muted);
+        white-space: nowrap;
+      }
+      nav button:hover,
+      nav button[aria-current='page'],
+      .tab[aria-pressed='true'] {
+        border-color: var(--line);
+        background: var(--raised);
+        color: var(--gold);
+      }
+      .nav-icon {
+        display: inline-block;
+        width: 23px;
+        color: var(--gold);
+      }
+      .primary {
+        background: var(--gold);
+        border-color: var(--gold);
+        color: var(--on-gold);
+      }
+      .quiet:hover,
+      .primary:hover,
+      .tab:hover {
+        filter: brightness(1.12);
+      }
+      .local {
+        border-top: 1px solid var(--line);
+        margin: 0 6px;
+        padding: 14px 0 0;
+        font-size: 11px;
+        color: var(--muted);
+      }
+      .local strong {
+        display: block;
+        color: var(--ink);
+        font-size: 12px;
+      }
+      main {
+        min-width: 0;
+        padding: clamp(16px, 3vw, 38px);
+      }
+      h1,
+      h2,
+      h3,
+      p {
+        margin: 0;
+      }
+      h1,
+      h2,
+      h3 {
+        font-family: Georgia, serif;
+        font-weight: normal;
+        line-height: 1.08;
+      }
+      h1 {
+        font-size: clamp(37px, 5vw, 65px);
+        letter-spacing: -0.045em;
+      }
+      h2 {
+        font-size: 28px;
+        letter-spacing: -0.025em;
+      }
+      h3 {
+        font-size: 22px;
+      }
+      p,
+      .muted {
+        color: var(--muted);
+      }
+      .eyebrow {
+        font-size: 10px;
+        text-transform: uppercase;
+        letter-spacing: 0.17em;
+        font-weight: 800;
+        color: var(--gold);
+      }
+      .heading {
+        display: grid;
+        gap: 8px;
+        margin-bottom: 22px;
+      }
+      .hero {
+        display: grid;
+        grid-template-columns: minmax(0, 1.2fr) minmax(0, 0.8fr);
+        align-items: center;
+        gap: 22px;
+        background:
+          radial-gradient(ellipse at 100% 30%, var(--raised), transparent 78%), var(--panel);
+        border: 1px solid var(--line);
+        border-radius: var(--radius);
+        padding: clamp(18px, 3vw, 32px);
+      }
+      .hero-copy,
+      .stack {
+        display: grid;
+        gap: 12px;
+        align-content: start;
+      }
+      .hero h2 {
+        font-size: clamp(29px, 4vw, 50px);
+        line-height: 1.03;
+      }
+      .hero-board {
+        width: min(100%, 254px);
+        justify-self: end;
+        box-shadow: 0 12px 24px #0004;
+        border: 4px solid var(--line);
+        border-radius: 6px;
+        overflow: hidden;
+      }
+      .section-head {
+        margin: 26px 0 12px;
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 8px;
+      }
+      .cards {
+        display: grid;
+        grid-template-columns: repeat(3, minmax(0, 1fr));
+        gap: 12px;
+      }
+      .card,
+      .panel {
+        min-width: 0;
+        background: var(--panel);
+        border: 1px solid var(--line);
+        border-radius: var(--radius);
+        padding: 16px;
+      }
+      .card {
+        display: grid;
+        align-content: start;
+        gap: 10px;
+      }
+      .card button {
+        justify-self: start;
+      }
+      .metric {
+        font:
+          32px/1 Georgia,
+          serif;
+        color: var(--gold);
+      }
+      .spar-banner {
+        margin-top: 12px;
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 14px;
+      }
+      .filters {
+        margin-bottom: 16px;
+        gap: 14px;
+      }
+      .filters label {
+        display: grid;
+        gap: 4px;
+        font-size: 12px;
+        color: var(--muted);
+      }
+      .workspace {
+        display: grid;
+        grid-template-columns: minmax(0, 1.22fr) minmax(0, 1fr);
+        gap: 16px;
+        align-items: start;
+      }
+      .board-wrap {
+        min-width: 0;
+        max-width: 560px;
+      }
+      .board {
+        display: grid;
+        grid-template-columns: repeat(8, minmax(0, 1fr));
+        position: relative;
+        aspect-ratio: 1;
+        border-radius: 5px;
+        overflow: hidden;
+        isolation: isolate;
+        container-type: inline-size;
+      }
+      .square {
+        border: 0;
+        border-radius: 0;
+        min-width: 0;
+        padding: 0;
+        position: relative;
+        display: grid;
+        place-items: center;
+        line-height: 1;
+        background: var(--board-light);
+        color: #593a25;
+      }
+      .square.dark {
+        background: var(--board-dark);
+        color: #fff1d4;
+      }
+      .square.selected,
+      .square.highlight {
+        box-shadow: inset 0 0 0 3px #f6dc66;
+        background: #ac8d44;
+      }
+      .square.target::after {
+        content: '';
+        width: 23%;
+        aspect-ratio: 1;
+        border-radius: 50%;
+        background: #30261588;
+        position: absolute;
+      }
+      .square:focus-visible {
+        outline-offset: -3px;
+        z-index: 2;
+      }
+      .piece {
+        font-family: 'DejaVu Sans', 'Segoe UI Symbol', serif;
+        font-size: 9.8cqw;
+        user-select: none;
+      }
+      .white-piece {
+        color: #fff5dd;
+        text-shadow:
+          0 1px 1px #292016,
+          1px 0 #292016,
+          -1px 0 #292016,
+          0 -1px #292016;
+      }
+      .black-piece {
+        color: #28221c;
+        text-shadow: 0 1px #ead0a068;
+      }
+      .coord {
+        position: absolute;
+        font-size: 2.8cqw;
+        font-weight: 800;
+      }
+      .file {
+        bottom: 3px;
+        right: 3px;
+      }
+      .rank {
+        top: 3px;
+        left: 3px;
+      }
+      .arrows {
+        position: absolute;
+        inset: 0;
+        width: 100%;
+        height: 100%;
+        pointer-events: none;
+        z-index: 1;
+      }
+      .board-meta {
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+        gap: 8px;
+        margin-top: 9px;
+        color: var(--muted);
+        font-size: 12px;
+      }
+      .board-meta output {
+        font-weight: 700;
+        color: var(--gold);
+      }
+      .move-list {
+        display: grid;
+        grid-template-columns: repeat(auto-fit, minmax(58px, 1fr));
+        gap: 5px;
+      }
+      .move-list button,
+      .review-move {
+        min-width: 0;
+        border: 1px solid var(--line);
+        background: var(--raised);
+        border-radius: 6px;
+        padding: 5px 6px;
+      }
+      .move-list button[aria-pressed='true'],
+      .review-move[aria-pressed='true'] {
+        outline: 1px solid var(--gold);
+        outline-offset: -1px;
+        color: var(--gold);
+      }
+      details {
+        border-top: 1px solid var(--line);
+        padding-top: 9px;
+      }
+      summary {
+        cursor: pointer;
+        font-weight: 750;
+      }
+      details p {
+        margin-top: 6px;
+      }
+      .review-board {
+        display: grid;
+        grid-template-columns: 19px minmax(0, 1fr);
+        gap: 7px;
+      }
+      .eval {
+        position: relative;
+        background: #34302a;
+        border: 1px solid #695846;
+        border-radius: 5px;
+        overflow: hidden;
+      }
+      .eval-fill {
+        position: absolute;
+        bottom: 0;
+        width: 100%;
+        background: #f4e5cc;
+      }
+      .eval strong {
+        position: absolute;
+        bottom: 5px;
+        left: 50%;
+        transform: translateX(-50%);
+        color: #2d251c;
+        font-size: 8px;
+      }
+      .review-list {
+        display: grid;
+        gap: 4px;
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+      }
+      .review-move {
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+        gap: 3px;
+        font-size: 11px;
+        text-align: left;
+      }
+      .class {
+        color: var(--gold);
+        font-weight: 750;
+        font-size: 10px;
+      }
+      .class[data-tone='good'] {
+        color: #a6ca8d;
+      }
+      .class[data-tone='bad'] {
+        color: #f0a48e;
+      }
+      [data-theme='light'] .class[data-tone='good'] {
+        color: #3c672e;
+      }
+      [data-theme='light'] .class[data-tone='bad'] {
+        color: #923d2b;
+      }
+      .chart {
+        display: block;
+        width: 100%;
+        background: var(--raised);
+        border-radius: 6px;
+        color: var(--gold);
+      }
+      .hints {
+        margin: 0;
+        padding-left: 20px;
+        color: var(--muted);
+      }
+      .hints li + li {
+        margin-top: 5px;
+      }
+      .bot-choice[aria-pressed='true'] {
+        border-color: var(--gold);
+        color: var(--gold);
+      }
+      .bot-icon {
+        font-size: 30px;
+        color: var(--gold);
+        line-height: 1;
+      }
+      @media (max-width: 900px) {
+        .shell {
+          grid-template-columns: minmax(0, 1fr);
+        }
+        aside {
+          padding: 7px 12px;
+          border-right: 0;
+          border-bottom: 1px solid var(--line);
+        }
+        nav {
+          flex-direction: row;
+          flex-wrap: wrap;
+        }
+        .local {
+          display: none;
+        }
+        .workspace {
+          grid-template-columns: minmax(0, 1.12fr) minmax(0, 1fr);
+        }
+      }
+      @media (max-width: 560px) {
+        header {
+          padding: 11px 12px;
+          flex-wrap: wrap;
+        }
+        .brand {
+          font-size: 18px;
+        }
+        .mark {
+          width: 29px;
+          height: 29px;
+          font-size: 22px;
+        }
+        nav button {
+          font-size: 12px;
+          padding: 5px 7px;
+          min-height: 30px;
+        }
+        .nav-icon {
+          display: none;
+        }
+        .cards,
+        .workspace {
+          grid-template-columns: minmax(0, 1fr);
+        }
+        .hero {
+          gap: 11px;
+        }
+        .hero .eyebrow {
+          letter-spacing: 0.08em;
+        }
+        .spar-banner {
+          flex-wrap: wrap;
+        }
+        .board-wrap {
+          width: 100%;
+          max-width: 420px;
+        }
+        .review-move {
+          font-size: 12px;
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <div class="app" id="app" data-theme="dark">
+      <header>
+        <div class="brand"><span class="mark" aria-hidden="true">♞</span> Magnum-Chess</div>
+        <div class="header-tools">
+          <span class="status"><span class="dot"></span>Offline ready</span
+          ><span
+            class="status"
+            title="Stockfish WASM runs in a pool of 2–4 single-threaded Web Workers in the product design. This mockup uses illustrative evaluations."
+            >Stockfish WASM · Preview</span
+          ><button class="quiet" data-action="theme" aria-label="Switch to light theme">☀</button>
+        </div>
+      </header>
+      <div class="shell">
+        <aside>
+          <nav aria-label="Workspaces" id="nav"></nav>
+          <div class="local"><strong>Local progress</strong>Saved in this browser</div>
+        </aside>
+        <main id="view"></main>
+      </div>
+    </div>
+    <script>
+      'use strict';
+      const start = 'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR';
+      const opera = [
+        ['e2e4', 'e4', 'Claim the center and open the bishop’s diagonal.'],
+        ['e7e5', 'e5', 'Black takes an equal share of the center.'],
+        ['g1f3', 'Nf3', 'Develop with an attack on e5.'],
+        ['d7d6', 'd6', 'Defend e5 and keep the position compact.'],
+        ['d2d4', 'd4', 'Challenge Black’s central pawn.'],
+        ['c8g4', 'Bg4', 'Pin the knight to the queen.'],
+        ['d4e5', 'dxe5', 'Open the d-file while Black’s king is still central.'],
+        ['g4f3', 'Bxf3', 'Remove the knight before recovering the pawn.'],
+        ['d1f3', 'Qxf3', 'Recapture and put pressure on f7.'],
+        ['d6e5', 'dxe5', 'Restore the center with the d-pawn.'],
+        ['f1c4', 'Bc4', 'Develop the bishop with a direct threat against f7.'],
+        ['g8f6', 'Nf6', 'Develop a defender and interrupt the queen’s diagonal.'],
+        ['f3b3', 'Qb3', 'Attack f7 and b7 at the same time.'],
+        ['d8e7', 'Qe7', 'Cover f7 and offer the b7 pawn.'],
+        ['b1c3', 'Nc3', 'Bring the last knight into play.'],
+        ['c7c6', 'c6', 'Give the queen a retreat square and cover d5.'],
+        ['c1g5', 'Bg5', 'Pin the knight and prepare to castle queenside.'],
+        ['b7b5', 'b5', 'Attack the bishop on c4 and gain queenside space.'],
+        ['c3b5', 'Nxb5', 'Sacrifice the knight to open files around the king.'],
+        ['c6b5', 'cxb5', 'Accept the sacrifice and open the c-file.'],
+        ['c4b5', 'Bxb5+', 'Check along the diagonal.'],
+        ['b8d7', 'Nbd7', 'Block the check with the knight.'],
+        ['e1c1', 'O-O-O', 'Bring a rook onto the open d-file.'],
+        ['a8d8', 'Rd8', 'Contest the d-file.'],
+        ['d1d7', 'Rxd7', 'Remove the defender on d7.'],
+        ['d8d7', 'Rxd7', 'Recapture with the rook.'],
+        ['h1d1', 'Rd1', 'Bring the second rook into the attack.'],
+        ['e7e6', 'Qe6', 'Bring the queen closer to the defense.'],
+        ['b5d7', 'Bxd7+', 'Clear b5 for the queen.'],
+        ['f6d7', 'Nxd7', 'Deflect the knight from f6.'],
+        ['b3b8', 'Qb8+', 'Sacrifice the queen to draw the knight off d7.'],
+        ['d7b8', 'Nxb8', 'The knight takes the queen.'],
+        ['d1d8', 'Rd8#', 'The bishop protects the rook on d8 and the king has no escape.'],
+      ];
+      const italian = [
+        ...opera.slice(0, 3),
+        ['b8c6', 'Nc6', 'Defend e5 while developing a knight.'],
+        ['f1c4', 'Bc4', 'Aim at f7 before Black castles.'],
+        ['f8c5', 'Bc5', 'Black mirrors the bishop and eyes f2.'],
+        ['c2c3', 'c3', 'Prepare d4 with a pawn ready to recapture.'],
+        ['g8f6', 'Nf6', 'Attack e4 before White can play d4.'],
+        ['d2d4', 'd4', 'Build a broad center and gain time on the bishop.'],
+        ['e5d4', 'exd4', 'Black opens the center.'],
+      ];
+      const sicilian = [
+        opera[0],
+        ['c7c5', 'c5', 'Fight for d4 with the c-pawn.'],
+        opera[2],
+        ['d7d6', 'd6', 'Support a future knight on f6.'],
+        ['d2d4', 'd4', 'White opens the center.'],
+        ['c5d4', 'cxd4', 'Trade the c-pawn for White’s central pawn.'],
+        ['f3d4', 'Nxd4', 'White centralizes the knight.'],
+        ['g8f6', 'Nf6', 'Target e4 and develop.'],
+        ['b1c3', 'Nc3', 'White defends e4.'],
+        ['a7a6', 'a6', 'Keep White’s knights off b5 and prepare …b5.'],
+      ];
+      const italianModel = [
+        ...italian.slice(0, 6),
+        ['b2b4', 'b4', 'Evans Gambit. Offer a pawn to gain time for c3 and d4.'],
+        ['c5b4', 'Bxb4', 'Black accepts the pawn.'],
+        ['c2c3', 'c3', 'Attack the bishop while preparing d4.'],
+        ['b4e7', 'Be7', 'Black retreats and prepares to castle.'],
+        ['d2d4', 'd4', 'Open the center before Black can castle.'],
+        ['c6a5', 'Na5', 'Counterattack against the bishop.'],
+        ['c4e2', 'Be2', 'Keep the bishop while preserving the center.'],
+        ['e5d4', 'exd4', 'Black takes on d4.'],
+        ['d1d4', 'Qxd4', 'Recapture and centralize the queen.'],
+      ];
+      const sicilianModel = [
+        ...sicilian,
+        ['c1g5', 'Bg5', 'Pin the f6 knight and prepare f4.'],
+        ['e7e6', 'e6', 'Open the bishop’s diagonal and reinforce d5.'],
+        ['f2f4', 'f4', 'Gain space and threaten e5.'],
+        ['d8b6', 'Qb6', 'Attack b2 and pressure the knight on d4.'],
+        ['d1d2', 'Qd2', 'Protect the knight and offer the b2 pawn.'],
+        ['b6b2', 'Qxb2', 'Black takes the pawn and invites a rook attack.'],
+      ];
+      const courses = [
+        {
+          name: 'Italian Game',
+          side: 'White',
+          level: 'Beginner',
+          line: 'Giuoco Piano',
+          moves: italian,
+          plan: 'Develop toward f7, then use c3 and d4 to open the center while the bishop is active.',
+          game: 'Kasparov–Anand · Riga, 1995',
+          model: italianModel,
+        },
+        {
+          name: 'Philidor Defense',
+          side: 'Black',
+          level: 'Intermediate',
+          line: 'Early bishop pin',
+          moves: opera.slice(0, 10),
+          plan: 'Hold e5 with d6. Develop the kingside before committing to a pin or opening the d-file.',
+          game: 'Morphy–Duke of Brunswick and Count Isouard · Paris, 1858',
+          model: opera,
+        },
+        {
+          name: 'Sicilian Defense',
+          side: 'Black',
+          level: 'Advanced',
+          line: 'Najdorf Variation',
+          moves: sicilian,
+          plan: 'Trade the c-pawn for d4, then use …a6 to prepare queenside expansion and contest the c-file.',
+          game: 'Fischer–Spassky · Reykjavík, 1972 · Game 11',
+          model: sicilianModel,
+        },
+      ];
+      const levels = ['Beginner', 'Intermediate', 'Advanced'];
+      const navItems = [
+        ['hub', 'Training Hub', '◈'],
+        ['catalog', 'Opening Catalog', '▤'],
+        ['review', 'Game Review', '◒'],
+        ['puzzle', 'Puzzles', '✦'],
+        ['bot', 'Bot Sparring', '♞'],
+      ];
+      const classifications = [
+        'Book',
+        'Book',
+        'Best',
+        'Good',
+        'Best',
+        'Inaccuracy',
+        'Best',
+        'Mistake',
+        'Best',
+        'Good',
+        'Best',
+        'Good',
+        'Best',
+        'Inaccuracy',
+        'Good',
+        'Good',
+        'Best',
+        'Blunder',
+        'Brilliant',
+        'Miss',
+        'Best',
+        'Good',
+        'Best',
+        'Good',
+        'Brilliant',
+        'Best',
+        'Best',
+        'Mistake',
+        'Best',
+        'Best',
+        'Brilliant',
+        'Best',
+        'Best',
+      ];
+      const evaluations = [
+        0.2, 0.2, 0.2, 0.3, 0.4, 0.7, 0.8, 1.1, 1.0, 1.1, 1.2, 1.0, 1.2, 1.8, 1.6, 1.7, 1.9, 3.6,
+        3.7, 5.2, 5.2, 5.4, 5.4, 5.5, 5.5, 5.5, 5.6, 7.3, 7.3, 8.4, 8.4, 8.4, 10,
+      ];
+      const files = 'abcdefgh';
+      const glyph = { p: '♟', n: '♞', b: '♝', r: '♜', q: '♛', k: '♚' };
+      const puzzleStart = '6k1/5ppp/8/8/8/8/5PPP/4R1K1';
+      let progress = {};
+      try {
+        progress = JSON.parse(localStorage.getItem('magnum-chess-preview') || '{}') || {};
+      } catch {}
+      function save(key, value) {
+        progress[key] = value;
+        try {
+          localStorage.setItem('magnum-chess-preview', JSON.stringify(progress));
+        } catch {}
+      }
+      const app = document.querySelector('#app');
+      const view = document.querySelector('#view');
+      const nav = document.querySelector('#nav');
+      app.dataset.theme = progress.theme === 'light' ? 'light' : 'dark';
+      const state = {
+        view: 'hub',
+        course: 0,
+        mode: 'learn',
+        model: false,
+        ply: 0,
+        side: '',
+        level: '',
+        review: 18,
+        retry: false,
+        hint: 0,
+        puzzleDone: false,
+        bot: 0,
+        botSide: 'White',
+        spar: false,
+        sparStatus: '',
+        selected: '',
+        feedback: '',
+      };
+      function go(page) {
+        Object.assign(state, { view: page, selected: '', feedback: '', retry: false });
+        render();
+        view.querySelector('h1')?.focus({ preventScroll: true });
+      }
+      function fromFen(fen) {
+        const board = {};
+        fen.split('/').forEach((row, index) => {
+          let file = 0;
+          for (const entry of row) {
+            if (/\d/.test(entry)) file += Number(entry);
+            else board[files[file++] + (8 - index)] = entry;
+          }
+        });
+        return board;
+      }
+      function apply(board, move) {
+        const from = move.slice(0, 2),
+          to = move.slice(2, 4),
+          piece = board[from];
+        if (piece?.toLowerCase() === 'k' && from[0] === 'e' && ['c', 'g'].includes(to[0])) {
+          const row = from[1],
+            queenSide = to[0] === 'c',
+            rook = (queenSide ? 'a' : 'h') + row;
+          board[(queenSide ? 'd' : 'f') + row] = board[rook];
+          delete board[rook];
+        }
+        board[to] = piece;
+        delete board[from];
+        return board;
+      }
+      function position(moves, ply) {
+        return moves.slice(0, ply).reduce((board, [move]) => apply(board, move), fromFen(start));
+      }
+      function boardHTML(
+        board,
+        {
+          arrow = '',
+          interactive = false,
+          flip = false,
+          highlight = '',
+          label = 'Chessboard',
+          targets = [],
+        } = {},
+      ) {
+        const columns = flip ? [...files].reverse() : [...files];
+        const rows = flip ? [1, 2, 3, 4, 5, 6, 7, 8] : [8, 7, 6, 5, 4, 3, 2, 1];
+        const pieceNames = {
+          p: 'pawn',
+          n: 'knight',
+          b: 'bishop',
+          r: 'rook',
+          q: 'queen',
+          k: 'king',
+        };
+        const squares = rows
+          .flatMap((rank, y) =>
+            columns.map((file, x) => {
+              const square = file + rank,
+                piece = board[square],
+                white = piece && piece === piece.toUpperCase();
+              const cls = [
+                'square',
+                (x + y) % 2 ? 'dark' : '',
+                state.selected === square && interactive ? 'selected' : '',
+                highlight === square ? 'highlight' : '',
+                targets.includes(square) ? 'target' : '',
+              ].join(' ');
+              const inside = `${piece ? `<span class="piece ${white ? 'white-piece' : 'black-piece'}" aria-hidden="true">${glyph[piece.toLowerCase()]}</span>` : ''}${x === 0 ? `<span class="coord rank" aria-hidden="true">${rank}</span>` : ''}${y === 7 ? `<span class="coord file" aria-hidden="true">${file}</span>` : ''}`;
+              const name = piece
+                ? `${square}, ${white ? 'White' : 'Black'} ${pieceNames[piece.toLowerCase()]}`
+                : `${square}, empty`;
+              return interactive
+                ? `<button class="${cls}" data-square="${square}" aria-label="${name}" aria-pressed="${state.selected === square}">${inside}</button>`
+                : `<div class="${cls}" role="img" aria-label="${name}">${inside}</div>`;
+            }),
+          )
+          .join('');
+        const center = (square) => [
+          columns.indexOf(square[0]) * 10 + 5,
+          rows.indexOf(Number(square[1])) * 10 + 5,
+        ];
+        let overlay = '';
+        if (arrow) {
+          const [x1, y1] = center(arrow.slice(0, 2)),
+            [x2, y2] = center(arrow.slice(2, 4));
+          overlay = `<svg class="arrows" viewBox="0 0 80 80" aria-hidden="true"><defs><marker id="arrowhead" markerWidth="3.6" markerHeight="3.6" refX="2.9" refY="1.8" orient="auto"><path d="M0 0 3.6 1.8 0 3.6Z" fill="#f7d06e"/></marker></defs><path d="M${x1} ${y1}L${x2} ${y2}" stroke="#f7d06e" stroke-width="2.7" opacity=".9" stroke-linecap="round" marker-end="url(#arrowhead)"/></svg>`;
+        }
+        return `<div class="board" role="group" aria-label="${label}">${squares}${overlay}</div>`;
+      }
+      const button = (label, action, cls = 'quiet', attributes = '') =>
+        `<button class="${cls}" data-action="${action}" ${attributes}>${label}</button>`;
+      const heading = (title, copy = '') =>
+        `<div class="heading"><h1 tabindex="-1">${title}</h1>${copy ? `<p>${copy}</p>` : ''}</div>`;
+      const tags = (...labels) =>
+        labels.map((label) => `<span class="tag">${label}</span>`).join(' ');
+      const meta = (content) =>
+        `<div class="board-meta"><output aria-live="polite">${state.feedback || content}</output></div>`;
+      function hub() {
+        return `${heading('Training Hub', 'Your training and progress stay on this device.')}
+  <section class="hero"><div class="hero-copy"><span class="eyebrow">Opening Course · White</span><h2>Italian Game</h2><p>Develop toward f7 and learn when to open the center with d4.</p><div class="action-row">${button('Open Opening Course →', 'course:0', 'primary')}</div></div><div class="hero-board">${boardHTML(position(italian, 6), { arrow: 'c2c3', label: 'Italian Game position' })}</div></section>
   <div class="section-head"><h2>Local progress</h2></div>
   <div class="cards">
-    <section class="card"><span class="eyebrow">Opening Courses</span><div class="metric">${Object.keys(progress.courses || {}).length} / ${courses.length}</div><p>Opening Courses completed in Drill Mode.</p>${button("Opening Catalog →","go:catalog")}</section>
-    <section class="card"><span class="eyebrow">Puzzles</span><div class="metric">${progress.puzzle ? "1" : "0"} / 1</div><p>Back-rank mate · Beginner</p>${button("Open Puzzle →","go:puzzle")}</section>
-    <section class="card"><span class="eyebrow">Recent Game Reviews</span><h3>The Opera Game</h3><p>${Object.keys(progress.retry || {}).length + " / " + Object.keys(retries).length + " Retry Drill positions completed."}</p>${button("Open Game Review →","go:review")}</section>
+    <section class="card"><span class="eyebrow">Opening Courses</span><div class="metric">${Object.keys(progress.courses || {}).length} / ${courses.length}</div><p>Opening Courses completed in Drill Mode.</p>${button('Opening Catalog →', 'go:catalog')}</section>
+    <section class="card"><span class="eyebrow">Puzzles</span><div class="metric">${progress.puzzle ? '1' : '0'} / 1</div><p>Back-rank mate · Beginner</p>${button('Open Puzzle →', 'go:puzzle')}</section>
+    <section class="card"><span class="eyebrow">Recent Game Reviews</span><h3>The Opera Game</h3><p>${Object.keys(progress.retry || {}).length + ' / ' + Object.keys(retries).length + ' Retry Drill positions completed.'}</p>${button('Open Game Review →', 'go:review')}</section>
   </div>
-  <section class="panel spar-banner"><div><h3>Bot Sparring</h3><p>Start a short game at your Skill Level.</p></div>${button("Pick a Bot →","go:bot","primary")}</section>`;
-}
-function catalog() {
-  const visible = courses.map((course,index) => ({...course,index})).filter(course =>
-    (!state.side || state.side === course.side) && (!state.level || state.level === course.level));
-  const options = (values,selected) => ["",...values].map(value => `<option value="${value}" ${value===selected ? "selected" : ""}>${value || "All"}</option>`).join("");
-  return `${heading("Opening Catalog","Choose an Opening Course by side and Skill Level.")}
-  <div class="filters"><label>Side<select data-filter="side">${options(["White","Black"],state.side)}</select></label><label>Skill Level<select data-filter="level">${options(levels,state.level)}</select></label></div>
-  <div class="cards">${visible.map(course => `<section class="card"><div class="row">${tags(course.side,course.level)}</div><h2>${course.name}</h2><p>${course.plan}</p>${button("Open Opening Course →",`course:${course.index}`,"primary")}</section>`).join("")}</div>
-  ${visible.length ? "" : "<p>No Opening Courses match these filters.</p>"}`;
-}
-function courseView() {
-  const course = courses[state.course], moves = state.model ? course.model : course.moves;
-  const drilling = state.mode === "drill", current = moves[state.ply-1];
-  const done = state.ply === moves.length;
-  return `${button("← Opening Catalog","go:catalog")}
+  <section class="panel spar-banner"><div><h3>Bot Sparring</h3><p>Start a short game at your Skill Level.</p></div>${button('Pick a Bot →', 'go:bot', 'primary')}</section>`;
+      }
+      function catalog() {
+        const visible = courses
+          .map((course, index) => ({ ...course, index }))
+          .filter(
+            (course) =>
+              (!state.side || state.side === course.side) &&
+              (!state.level || state.level === course.level),
+          );
+        const options = (values, selected) =>
+          ['', ...values]
+            .map(
+              (value) =>
+                `<option value="${value}" ${value === selected ? 'selected' : ''}>${value || 'All'}</option>`,
+            )
+            .join('');
+        return `${heading('Opening Catalog', 'Choose an Opening Course by side and Skill Level.')}
+  <div class="filters"><label>Side<select data-filter="side">${options(['White', 'Black'], state.side)}</select></label><label>Skill Level<select data-filter="level">${options(levels, state.level)}</select></label></div>
+  <div class="cards">${visible.map((course) => `<section class="card"><div class="row">${tags(course.side, course.level)}</div><h2>${course.name}</h2><p>${course.plan}</p>${button('Open Opening Course →', `course:${course.index}`, 'primary')}</section>`).join('')}</div>
+  ${visible.length ? '' : '<p>No Opening Courses match these filters.</p>'}`;
+      }
+      function courseView() {
+        const course = courses[state.course],
+          moves = state.model ? course.model : course.moves;
+        const drilling = state.mode === 'drill',
+          current = moves[state.ply - 1];
+        const done = state.ply === moves.length;
+        return `${button('← Opening Catalog', 'go:catalog')}
   <p class="eyebrow" style="margin-top:14px">Opening Course</p>${heading(course.name)}
-  <div class="row" style="margin-bottom:12px">${tags(course.side,course.level)}</div>
-  <div class="tabs" style="margin-bottom:14px">${button("Learn Mode","learn","tab",`aria-pressed="${!drilling}"`)}${button("Drill Mode","drill","tab",`aria-pressed="${drilling}"`)}</div>
+  <div class="row" style="margin-bottom:12px">${tags(course.side, course.level)}</div>
+  <div class="tabs" style="margin-bottom:14px">${button('Learn Mode', 'learn', 'tab', `aria-pressed="${!drilling}"`)}${button('Drill Mode', 'drill', 'tab', `aria-pressed="${drilling}"`)}</div>
   <div class="workspace"><div class="board-wrap">
-    ${boardHTML(position(moves,state.ply),{flip:course.side==="Black",interactive:drilling&&!done,arrow:drilling ? "" : current?.[0]})}
-    ${meta(drilling ? (done ? "Line complete" : `Play ${course.side}’s next move`) : `Move ${state.ply} of ${moves.length}`)}
+    ${boardHTML(position(moves, state.ply), { flip: course.side === 'Black', interactive: drilling && !done, arrow: drilling ? '' : current?.[0] })}
+    ${meta(drilling ? (done ? 'Line complete' : `Play ${course.side}’s next move`) : `Move ${state.ply} of ${moves.length}`)}
   </div><section class="panel stack">
-  ${drilling ? `<span class="eyebrow">Line</span><h2>${course.line}</h2><p>${done ? "You completed the Line from memory." : `Select a ${course.side} piece and its destination. The other side’s moves follow the Line.`}</p><div class="action-row">${button("Restart Drill Mode","drill")}</div>` :
-  `<div class="tabs">${button("Line","line","tab",`aria-pressed="${!state.model}"`)}${button("Model Game","model","tab",`aria-pressed="${state.model}"`)}</div>
-  <h2>${state.model ? course.game : course.line}</h2><p>${current?.[2] || "Step forward or choose a move to see its purpose."}</p>
-  <div class="action-row">${button("← Previous","step:-1","quiet",state.ply===0?"disabled":"")}${button("Next →","step:1","primary",done?"disabled":"")}</div>
-  <div class="move-list" aria-label="Moves">${moves.map(([,san],i) => button(`${Math.floor(i/2)+1}${i%2?"…":"."}${san}`,`ply:${i+1}`,"",`aria-pressed="${state.ply===i+1}"`)).join("")}</div>
-  <details><summary>Plan</summary><p>${course.plan}</p></details>`}
+  ${
+    drilling
+      ? `<span class="eyebrow">Line</span><h2>${course.line}</h2><p>${done ? 'You completed the Line from memory.' : `Select a ${course.side} piece and its destination. The other side’s moves follow the Line.`}</p><div class="action-row">${button('Restart Drill Mode', 'drill')}</div>`
+      : `<div class="tabs">${button('Line', 'line', 'tab', `aria-pressed="${!state.model}"`)}${button('Model Game', 'model', 'tab', `aria-pressed="${state.model}"`)}</div>
+  <h2>${state.model ? course.game : course.line}</h2><p>${current?.[2] || 'Step forward or choose a move to see its purpose.'}</p>
+  <div class="action-row">${button('← Previous', 'step:-1', 'quiet', state.ply === 0 ? 'disabled' : '')}${button('Next →', 'step:1', 'primary', done ? 'disabled' : '')}</div>
+  <div class="move-list" aria-label="Moves">${moves.map(([, san], i) => button(`${Math.floor(i / 2) + 1}${i % 2 ? '…' : '.'}${san}`, `ply:${i + 1}`, '', `aria-pressed="${state.ply === i + 1}"`)).join('')}</div>
+  <details><summary>Plan</summary><p>${course.plan}</p></details>`
+  }
   </section></div>`;
-}
-const retries = {8:{move:"d6e5",label:"Recapture in the center before trading on f3."},18:{move:"b8d7",label:"Develop the queenside knight and cover f6."},28:{move:"e7d8",label:"Bring the queen to d8 to guard the back rank."}};
-function review() {
-  const ply = state.review, current = opera[ply-1], retry = retries[ply];
-  const rating = evaluations[(state.retry ? ply-2 : ply-1)], played = state.retry === "solved";
-  const board = position(opera,state.retry ? ply-1 : ply);
-  if (played) apply(board,retry.move);
-  const points = evaluations.map((value,index) => [10+index*190/(evaluations.length-1),52-value*4.2]);
-  const [cx,cy] = points[state.retry ? ply-2 : ply-1];
-  const mate = ply===opera.length && !state.retry;
-  const evaluation = mate ? "White checkmates" : `White +${rating.toFixed(1)}`;
-  return `${heading("Game Review","The Opera Game · Morphy vs. Duke of Brunswick and Count Isouard")}
+      }
+      const retries = {
+        8: { move: 'd6e5', label: 'Recapture in the center before trading on f3.' },
+        18: { move: 'b8d7', label: 'Develop the queenside knight and cover f6.' },
+        28: { move: 'e7d8', label: 'Bring the queen to d8 to guard the back rank.' },
+      };
+      function review() {
+        const ply = state.review,
+          current = opera[ply - 1],
+          retry = retries[ply];
+        const rating = evaluations[state.retry ? ply - 2 : ply - 1],
+          played = state.retry === 'solved';
+        const board = position(opera, state.retry ? ply - 1 : ply);
+        if (played) apply(board, retry.move);
+        const points = evaluations.map((value, index) => [
+          10 + (index * 190) / (evaluations.length - 1),
+          52 - value * 4.2,
+        ]);
+        const [cx, cy] = points[state.retry ? ply - 2 : ply - 1];
+        const mate = ply === opera.length && !state.retry;
+        const evaluation = mate ? 'White checkmates' : `White +${rating.toFixed(1)}`;
+        return `${heading('Game Review', 'The Opera Game · Morphy vs. Duke of Brunswick and Count Isouard')}
   <div class="workspace"><div class="board-wrap">
-    <div class="review-board"><div class="eval" role="img" aria-label="Illustrative evaluation: ${evaluation}"><div class="eval-fill" style="height:${Math.min(94,50+rating*8)}%"></div><strong>${mate ? "#" : "+"+rating.toFixed(1)}</strong></div>
-    ${boardHTML(board,{interactive:state.retry===true,arrow:state.retry ? played ? retry.move : "" : current[0]})}</div>
-    ${meta(state.retry ? played ? retry.label : "Find a stronger move for Black." : `${Math.ceil(ply/2)}${ply%2 ? "." : "…"}${current[1]} · ${classifications[ply-1]} · ${evaluation}`)}
-    ${state.retry ? `<div class="action-row" style="margin-top:8px">${button("Back to Game Review","retry-exit")}</div>` : ""}
+    <div class="review-board"><div class="eval" role="img" aria-label="Illustrative evaluation: ${evaluation}"><div class="eval-fill" style="height:${Math.min(94, 50 + rating * 8)}%"></div><strong>${mate ? '#' : '+' + rating.toFixed(1)}</strong></div>
+    ${boardHTML(board, { interactive: state.retry === true, arrow: state.retry ? (played ? retry.move : '') : current[0] })}</div>
+    ${meta(state.retry ? (played ? retry.label : 'Find a stronger move for Black.') : `${Math.ceil(ply / 2)}${ply % 2 ? '.' : '…'}${current[1]} · ${classifications[ply - 1]} · ${evaluation}`)}
+    ${state.retry ? `<div class="action-row" style="margin-top:8px">${button('Back to Game Review', 'retry-exit')}</div>` : ''}
   </div><section class="panel stack">
     <div><span class="eyebrow">Stockfish evaluation · Preview</span><h2>Position by move</h2></div>
     <svg class="chart" viewBox="0 0 210 60" role="img" aria-label="Illustrative evaluation of White’s advantage by move">
       <path d="M10 51H200M10 30H200M10 10H200" fill="none" stroke="currentColor" opacity=".19"/>
-      <polyline points="${points.join(" ")}" fill="none" stroke="currentColor" stroke-width="1.7"/><circle cx="${cx}" cy="${cy}" r="3" fill="currentColor"/>
+      <polyline points="${points.join(' ')}" fill="none" stroke="currentColor" stroke-width="1.7"/><circle cx="${cx}" cy="${cy}" r="3" fill="currentColor"/>
     </svg>
     <h3>Move Classification</h3>
-    <div class="review-list">${classifications.map((label,i) => {
-      const tone = ["Mistake","Miss","Blunder","Inaccuracy"].includes(label) ? "bad" : "good";
-      return button(`<span>${Math.floor(i/2)+1}${i%2?"…":"."}${opera[i][1]}</span><span class="class" data-tone="${tone}">${label}</span>`,`review:${i+1}`,"review-move",`aria-pressed="${i+1===ply}"`);
-    }).join("")}</div>
-    ${retry && !state.retry ? `<div>${button("Start Retry Drill →","retry","primary")}</div>` : ""}
+    <div class="review-list">${classifications
+      .map((label, i) => {
+        const tone = ['Mistake', 'Miss', 'Blunder', 'Inaccuracy'].includes(label) ? 'bad' : 'good';
+        return button(
+          `<span>${Math.floor(i / 2) + 1}${i % 2 ? '…' : '.'}${opera[i][1]}</span><span class="class" data-tone="${tone}">${label}</span>`,
+          `review:${i + 1}`,
+          'review-move',
+          `aria-pressed="${i + 1 === ply}"`,
+        );
+      })
+      .join('')}</div>
+    ${retry && !state.retry ? `<div>${button('Start Retry Drill →', 'retry', 'primary')}</div>` : ''}
   </section></div>`;
-}
-function puzzle() {
-  const board = fromFen(puzzleStart);
-  if (state.puzzleDone) apply(board,"e1e8");
-  const hints = [["Concept","The pawns cut off the king’s escape squares."],["Piece","Use the rook on e1."],["Move","Play Re8#."]];
-  return `${heading("Puzzles","Find the move that ends the game.")}
+      }
+      function puzzle() {
+        const board = fromFen(puzzleStart);
+        if (state.puzzleDone) apply(board, 'e1e8');
+        const hints = [
+          ['Concept', 'The pawns cut off the king’s escape squares.'],
+          ['Piece', 'Use the rook on e1.'],
+          ['Move', 'Play Re8#.'],
+        ];
+        return `${heading('Puzzles', 'Find the move that ends the game.')}
   <div class="workspace"><div class="board-wrap">
-    ${boardHTML(board,{interactive:!state.puzzleDone,highlight:!state.puzzleDone&&state.hint>=2 ? "e1" : "",arrow:state.hint===3 || state.puzzleDone ? "e1e8" : ""})}
-    ${meta(state.puzzleDone ? "Re8# · Puzzle solved" : "White to move")}
-  </div><section class="panel stack"><div class="row">${tags("Skill Level · Beginner","Theme · Back-rank mate")}</div>
+    ${boardHTML(board, { interactive: !state.puzzleDone, highlight: !state.puzzleDone && state.hint >= 2 ? 'e1' : '', arrow: state.hint === 3 || state.puzzleDone ? 'e1e8' : '' })}
+    ${meta(state.puzzleDone ? 'Re8# · Puzzle solved' : 'White to move')}
+  </div><section class="panel stack"><div class="row">${tags('Skill Level · Beginner', 'Theme · Back-rank mate')}</div>
     <h2>Hint Ladder</h2><p>Concept → Piece → Move</p>
-    ${state.hint ? `<ol class="hints">${hints.slice(0,state.hint).map(([title,copy]) => `<li><strong>${title}</strong> · ${copy}</li>`).join("")}</ol>` : ""}
-    <div class="action-row">${state.hint<3&&!state.puzzleDone ? button(`Reveal ${hints[state.hint][0]}`,"hint","primary") : ""}${button("Reset Puzzle","puzzle-reset")}</div>
+    ${
+      state.hint
+        ? `<ol class="hints">${hints
+            .slice(0, state.hint)
+            .map(([title, copy]) => `<li><strong>${title}</strong> · ${copy}</li>`)
+            .join('')}</ol>`
+        : ''
+    }
+    <div class="action-row">${state.hint < 3 && !state.puzzleDone ? button(`Reveal ${hints[state.hint][0]}`, 'hint', 'primary') : ''}${button('Reset Puzzle', 'puzzle-reset')}</div>
   </section></div>`;
-}
-const bots = [["Development","Develop pieces and work on opening fundamentals.","♙"],["Central play","Play for the center against active replies.","♘"],["Tactical play","Look for threats and defend against forcing moves.","♛"]];
-let sparBoard, sparWhite;
-const isWhite = piece => piece === piece.toUpperCase();
-function reaches(board,from,to,attacking=false) {
-  const piece = board[from], target = board[to];
-  if (!piece || from === to || (target && isWhite(target) === isWhite(piece))) return false;
-  const dx = files.indexOf(to[0])-files.indexOf(from[0]), dy = Number(to[1])-Number(from[1]);
-  const x = Math.abs(dx), y = Math.abs(dy), direction = isWhite(piece) ? 1 : -1;
-  const kind = piece.toLowerCase();
-  if (kind === "p") {
-    if (attacking || target) return x === 1 && dy === direction;
-    return dx === 0 && (dy === direction || (dy === direction*2 && from[1] === (direction===1?"2":"7") && !board[from[0]+(Number(from[1])+direction)]));
-  }
-  if (kind === "n") return x*y === 2;
-  if (kind === "k") return Math.max(x,y) === 1;
-  if (kind === "b" && x!==y || kind === "r" && x && y || kind === "q" && x!==y && x && y) return false;
-  for (let i=1;i<Math.max(x,y);i++) {
-    if (board[files[files.indexOf(from[0])+Math.sign(dx)*i] + (Number(from[1])+Math.sign(dy)*i)]) return false;
-  }
-  return true;
-}
-function inCheck(board,white) {
-  const king = Object.keys(board).find(square => board[square] === (white?"K":"k"));
-  return !!king && Object.keys(board).some(square => isWhite(board[square])!==white && reaches(board,square,king,true));
-}
-const allSquares = [...files].flatMap(file => [1,2,3,4,5,6,7,8].map(rank => file+rank));
-function sparApply(board,move) {
-  const next = apply({...board},move), to = move.slice(2);
-  if (next[to] === "P" && to[1]==="8") next[to]="Q";
-  if (next[to] === "p" && to[1]==="1") next[to]="q";
-  return next;
-}
-function legal(board,white) {
-  return Object.keys(board).filter(from => isWhite(board[from]) === white).flatMap(from => allSquares
-    .filter(to => board[to]?.toLowerCase() !== "k" && reaches(board,from,to) && !inCheck(sparApply(board,from+to),white))
-    .map(to => from+to));
-}
-function botReply() {
-  const replies = legal(sparBoard,sparWhite);
-  const weights = {p:1,n:3,b:3,r:5,q:9,k:0};
-  const score = move => {
-    const from = move.slice(0,2), to = move.slice(2), target = sparBoard[to], kind = sparBoard[from].toLowerCase();
-    const center = 7-Math.abs(files.indexOf(to[0])-3.5)-Math.abs(Number(to[1])-4.5);
-    let value = center*.2 + (kind==="n" || kind==="b" ? .3 : 0);
-    if (state.bot>0 && target) value += weights[target.toLowerCase()];
-    if (state.bot===2) {
-      const next = sparApply(sparBoard,move);
-      if (inCheck(next,!sparWhite)) value += .35;
-      if (legal(next,!sparWhite).some(reply => reply.slice(2) === to)) value -= weights[kind]*.8;
-    }
-    return value;
-  };
-  const move = replies.map(move => ({move,value:score(move)})).sort((a,b) => b.value-a.value)[0]?.move;
-  if (!move) return inCheck(sparBoard,sparWhite) ? "Checkmate · You win" : "Stalemate";
-  sparBoard = sparApply(sparBoard,move);
-  sparWhite = !sparWhite;
-  if (!legal(sparBoard,sparWhite).length) return inCheck(sparBoard,sparWhite) ? "Checkmate · Bot wins" : "Stalemate";
-  return `Bot played ${move.slice(0,2)}–${move.slice(2)}. ${inCheck(sparBoard,sparWhite) ? "Check. " : ""}Your move.`;
-}
-function bot() {
-  if (state.spar) {
-    const moves = legal(sparBoard,sparWhite);
-    const targets = state.selected ? moves.filter(move => move.startsWith(state.selected)).map(move => move.slice(2)) : [];
-    return `${heading("Bot Sparring")}${button("← Bot picker","bot-exit")}
+      }
+      const bots = [
+        ['Development', 'Develop pieces and work on opening fundamentals.', '♙'],
+        ['Central play', 'Play for the center against active replies.', '♘'],
+        ['Tactical play', 'Look for threats and defend against forcing moves.', '♛'],
+      ];
+      let sparBoard, sparWhite;
+      const isWhite = (piece) => piece === piece.toUpperCase();
+      function reaches(board, from, to, attacking = false) {
+        const piece = board[from],
+          target = board[to];
+        if (!piece || from === to || (target && isWhite(target) === isWhite(piece))) return false;
+        const dx = files.indexOf(to[0]) - files.indexOf(from[0]),
+          dy = Number(to[1]) - Number(from[1]);
+        const x = Math.abs(dx),
+          y = Math.abs(dy),
+          direction = isWhite(piece) ? 1 : -1;
+        const kind = piece.toLowerCase();
+        if (kind === 'p') {
+          if (attacking || target) return x === 1 && dy === direction;
+          return (
+            dx === 0 &&
+            (dy === direction ||
+              (dy === direction * 2 &&
+                from[1] === (direction === 1 ? '2' : '7') &&
+                !board[from[0] + (Number(from[1]) + direction)]))
+          );
+        }
+        if (kind === 'n') return x * y === 2;
+        if (kind === 'k') return Math.max(x, y) === 1;
+        if (
+          (kind === 'b' && x !== y) ||
+          (kind === 'r' && x && y) ||
+          (kind === 'q' && x !== y && x && y)
+        )
+          return false;
+        for (let i = 1; i < Math.max(x, y); i++) {
+          if (
+            board[
+              files[files.indexOf(from[0]) + Math.sign(dx) * i] +
+                (Number(from[1]) + Math.sign(dy) * i)
+            ]
+          )
+            return false;
+        }
+        return true;
+      }
+      function inCheck(board, white) {
+        const king = Object.keys(board).find((square) => board[square] === (white ? 'K' : 'k'));
+        return (
+          !!king &&
+          Object.keys(board).some(
+            (square) => isWhite(board[square]) !== white && reaches(board, square, king, true),
+          )
+        );
+      }
+      const allSquares = [...files].flatMap((file) =>
+        [1, 2, 3, 4, 5, 6, 7, 8].map((rank) => file + rank),
+      );
+      function sparApply(board, move) {
+        const next = apply({ ...board }, move),
+          to = move.slice(2);
+        if (next[to] === 'P' && to[1] === '8') next[to] = 'Q';
+        if (next[to] === 'p' && to[1] === '1') next[to] = 'q';
+        return next;
+      }
+      function legal(board, white) {
+        return Object.keys(board)
+          .filter((from) => isWhite(board[from]) === white)
+          .flatMap((from) =>
+            allSquares
+              .filter(
+                (to) =>
+                  board[to]?.toLowerCase() !== 'k' &&
+                  reaches(board, from, to) &&
+                  !inCheck(sparApply(board, from + to), white),
+              )
+              .map((to) => from + to),
+          );
+      }
+      function botReply() {
+        const replies = legal(sparBoard, sparWhite);
+        const weights = { p: 1, n: 3, b: 3, r: 5, q: 9, k: 0 };
+        const score = (move) => {
+          const from = move.slice(0, 2),
+            to = move.slice(2),
+            target = sparBoard[to],
+            kind = sparBoard[from].toLowerCase();
+          const center = 7 - Math.abs(files.indexOf(to[0]) - 3.5) - Math.abs(Number(to[1]) - 4.5);
+          let value = center * 0.2 + (kind === 'n' || kind === 'b' ? 0.3 : 0);
+          if (state.bot > 0 && target) value += weights[target.toLowerCase()];
+          if (state.bot === 2) {
+            const next = sparApply(sparBoard, move);
+            if (inCheck(next, !sparWhite)) value += 0.35;
+            if (legal(next, !sparWhite).some((reply) => reply.slice(2) === to))
+              value -= weights[kind] * 0.8;
+          }
+          return value;
+        };
+        const move = replies
+          .map((move) => ({ move, value: score(move) }))
+          .sort((a, b) => b.value - a.value)[0]?.move;
+        if (!move) return inCheck(sparBoard, sparWhite) ? 'Checkmate · You win' : 'Stalemate';
+        sparBoard = sparApply(sparBoard, move);
+        sparWhite = !sparWhite;
+        if (!legal(sparBoard, sparWhite).length)
+          return inCheck(sparBoard, sparWhite) ? 'Checkmate · Bot wins' : 'Stalemate';
+        return `Bot played ${move.slice(0, 2)}–${move.slice(2)}. ${inCheck(sparBoard, sparWhite) ? 'Check. ' : ''}Your move.`;
+      }
+      function bot() {
+        if (state.spar) {
+          const moves = legal(sparBoard, sparWhite);
+          const targets = state.selected
+            ? moves.filter((move) => move.startsWith(state.selected)).map((move) => move.slice(2))
+            : [];
+          return `${heading('Bot Sparring')}${button('← Bot picker', 'bot-exit')}
     <div class="workspace" style="margin-top:14px"><div class="board-wrap">
-      ${boardHTML(sparBoard,{flip:state.botSide==="Black",interactive:moves.length>0,targets,label:"Sparring chessboard"})}${meta(state.sparStatus || "Your move")}
-    </div><section class="panel stack"><div class="row">${tags(levels[state.bot],`You play ${state.botSide}`)}</div><h2>${bots[state.bot][0]}</h2><p>Local preview Bot. Castling and en passant are omitted.</p><div>${button("Restart sparring","spar","primary")}</div></section></div>`;
-  }
-  return `${heading("Bot Sparring","Pick a Bot and choose which side to play.")}
-  <div class="cards">${bots.map(([name,copy,icon],i) => `<section class="card"><span class="bot-icon" aria-hidden="true">${icon}</span><span class="eyebrow">${levels[i]}</span><h2>${name}</h2><p>${copy}</p>${button(state.bot===i ? "Selected" : "Select Bot",`bot:${i}`,"quiet bot-choice",`aria-pressed="${state.bot===i}" aria-label="Select ${levels[i]} Bot"`)}</section>`).join("")}</div>
-  <div class="panel spar-banner"><label>Play as <select data-filter="botSide">${["White","Black"].map(side => `<option ${state.botSide===side?"selected":""}>${side}</option>`).join("")}</select></label>${button("Start sparring →","spar","primary")}</div>`;
-}
-const pages = {hub,catalog,course:courseView,review,puzzle,bot};
-function render({keepFocus=true} = {}) {
-  const active = document.activeElement;
-  const key = active?.dataset?.action ? ["action",active.dataset.action] :
-    active?.dataset?.square ? ["square",active.dataset.square] :
-    active?.dataset?.filter ? ["filter",active.dataset.filter] : null;
-  const area = nav.contains(active) ? nav : view;
-  const detailsOpen = view.querySelector("details")?.open;
-  const theme = app.querySelector('[data-action="theme"]');
-  const light = app.dataset.theme === "light";
-  theme.textContent = light ? "☾" : "☀";
-  theme.setAttribute("aria-label",`Switch to ${light ? "dark" : "light"} theme`);
-  nav.innerHTML = navItems.map(([key,label,icon]) => button(`<span class="nav-icon" aria-hidden="true">${icon}</span>${label}`,`go:${key}`,"",state.view===key || (state.view==="course"&&key==="catalog") ? 'aria-current="page"' : "")).join("");
-  view.innerHTML = pages[state.view]();
-  if (detailsOpen && view.querySelector("details")) view.querySelector("details").open = true;
-  if (keepFocus && key && active !== theme) {
-    const replacement = area.querySelector(`[data-${key[0]}="${key[1]}"]`);
-    if (replacement && !replacement.disabled) replacement.focus({preventScroll:true});
-    else if (key[0]==="square") {
-      const status = view.querySelector("output");
-      status?.setAttribute("tabindex","-1");
-      status?.focus({preventScroll:true});
-    }
-    else view.querySelector("h1")?.focus({preventScroll:true});
-  }
-}
-function playSquare(square) {
-  const course = courses[state.course], retry = retries[state.review];
-  const board = state.view==="course" ? position(course.moves,state.ply) :
-    state.view==="review" ? position(opera,state.review-1) :
-    state.view==="bot" ? sparBoard : fromFen(puzzleStart);
-  const white = state.view==="course" ? course.side==="White" : state.view==="review" ? false : state.view==="bot" ? sparWhite : true;
-  if (board[square] && isWhite(board[square])===white) {
-    state.selected = state.selected===square ? "" : square;
-    state.feedback = "";
-    return;
-  }
-  if (!state.selected) return;
-  const move = state.selected+square;
-  state.selected = "";
-  if (state.view==="bot") {
-    if (!legal(sparBoard,sparWhite).includes(move)) {
-      state.feedback = "Choose a legal move.";
-      return;
-    }
-    sparBoard = sparApply(sparBoard,move);
-    sparWhite = !sparWhite;
-    state.sparStatus = botReply();
-    return;
-  }
-  const expected = state.view==="course" ? course.moves[state.ply]?.[0] : state.view==="review" ? retry.move : "e1e8";
-  if (move!==expected) {
-    state.feedback = state.view==="puzzle" ? "Look for a check the king cannot escape." :
-      state.view==="review" ? "Try a different move that improves Black’s position." : "Try the next move from the Line.";
-    return;
-  }
-  state.feedback = "";
-  if (state.view==="course") {
-    state.ply = Math.min(state.ply+2,course.moves.length);
-    if (state.ply===course.moves.length) save("courses",{...progress.courses,[state.course]:true});
-  } else if (state.view==="review") {
-    state.retry = "solved";
-    save("retry",{...progress.retry,[state.review]:true});
-  } else {
-    state.puzzleDone = true;
-    save("puzzle",true);
-  }
-}
-app.addEventListener("change",event => {
-  const key = event.target.dataset.filter;
-  if (key) { state[key] = event.target.value; render(); }
-});
-app.addEventListener("click",event => {
-  const control = event.target.closest("button");
-  if (!control || control.disabled) return;
-  if (control.dataset.square) {
-    playSquare(control.dataset.square);
-    render();
-    return;
-  }
-  const [action,arg] = (control.dataset.action || "").split(":");
-  state.selected = "";
-  state.feedback = "";
-  if (action==="go") { go(arg); return; }
-  if (action==="course") {
-    Object.assign(state,{course:Number(arg),mode:"learn",model:false,ply:0});
-    go("course");
-    return;
-  }
-  switch (action) {
-    case "theme":
-      app.dataset.theme = app.dataset.theme==="dark" ? "light" : "dark";
-      save("theme",app.dataset.theme);
-      break;
-    case "learn": Object.assign(state,{mode:"learn",model:false,ply:0}); break;
-    case "drill": Object.assign(state,{mode:"drill",model:false,ply:courses[state.course].side==="Black"?1:0}); break;
-    case "line":
-    case "model": Object.assign(state,{model:action==="model",ply:0}); break;
-    case "step": state.ply += Number(arg); break;
-    case "ply": state.ply = Number(arg); break;
-    case "review": Object.assign(state,{review:Number(arg),retry:false}); break;
-    case "retry": state.retry = true; break;
-    case "retry-exit": state.retry = false; break;
-    case "hint": state.hint++; break;
-    case "puzzle-reset": Object.assign(state,{hint:0,puzzleDone:false}); break;
-    case "bot": state.bot = Number(arg); break;
-    case "spar":
-      state.spar = true;
-      sparBoard = fromFen(start);
-      sparWhite = true;
-      state.sparStatus = state.botSide==="Black" ? botReply() : "";
-      break;
-    case "bot-exit": state.spar = false; break;
-    default: return;
-  }
-  render();
-});
-render();
-</script>
-</body>
+      ${boardHTML(sparBoard, { flip: state.botSide === 'Black', interactive: moves.length > 0, targets, label: 'Sparring chessboard' })}${meta(state.sparStatus || 'Your move')}
+    </div><section class="panel stack"><div class="row">${tags(levels[state.bot], `You play ${state.botSide}`)}</div><h2>${bots[state.bot][0]}</h2><p>Local preview Bot. Castling and en passant are omitted.</p><div>${button('Restart sparring', 'spar', 'primary')}</div></section></div>`;
+        }
+        return `${heading('Bot Sparring', 'Pick a Bot and choose which side to play.')}
+  <div class="cards">${bots.map(([name, copy, icon], i) => `<section class="card"><span class="bot-icon" aria-hidden="true">${icon}</span><span class="eyebrow">${levels[i]}</span><h2>${name}</h2><p>${copy}</p>${button(state.bot === i ? 'Selected' : 'Select Bot', `bot:${i}`, 'quiet bot-choice', `aria-pressed="${state.bot === i}" aria-label="Select ${levels[i]} Bot"`)}</section>`).join('')}</div>
+  <div class="panel spar-banner"><label>Play as <select data-filter="botSide">${['White', 'Black'].map((side) => `<option ${state.botSide === side ? 'selected' : ''}>${side}</option>`).join('')}</select></label>${button('Start sparring →', 'spar', 'primary')}</div>`;
+      }
+      const pages = { hub, catalog, course: courseView, review, puzzle, bot };
+      function render({ keepFocus = true } = {}) {
+        const active = document.activeElement;
+        const key = active?.dataset?.action
+          ? ['action', active.dataset.action]
+          : active?.dataset?.square
+            ? ['square', active.dataset.square]
+            : active?.dataset?.filter
+              ? ['filter', active.dataset.filter]
+              : null;
+        const area = nav.contains(active) ? nav : view;
+        const detailsOpen = view.querySelector('details')?.open;
+        const theme = app.querySelector('[data-action="theme"]');
+        const light = app.dataset.theme === 'light';
+        theme.textContent = light ? '☾' : '☀';
+        theme.setAttribute('aria-label', `Switch to ${light ? 'dark' : 'light'} theme`);
+        nav.innerHTML = navItems
+          .map(([key, label, icon]) =>
+            button(
+              `<span class="nav-icon" aria-hidden="true">${icon}</span>${label}`,
+              `go:${key}`,
+              '',
+              state.view === key || (state.view === 'course' && key === 'catalog')
+                ? 'aria-current="page"'
+                : '',
+            ),
+          )
+          .join('');
+        view.innerHTML = pages[state.view]();
+        if (detailsOpen && view.querySelector('details')) view.querySelector('details').open = true;
+        if (keepFocus && key && active !== theme) {
+          const replacement = area.querySelector(`[data-${key[0]}="${key[1]}"]`);
+          if (replacement && !replacement.disabled) replacement.focus({ preventScroll: true });
+          else if (key[0] === 'square') {
+            const status = view.querySelector('output');
+            status?.setAttribute('tabindex', '-1');
+            status?.focus({ preventScroll: true });
+          } else view.querySelector('h1')?.focus({ preventScroll: true });
+        }
+      }
+      function playSquare(square) {
+        const course = courses[state.course],
+          retry = retries[state.review];
+        const board =
+          state.view === 'course'
+            ? position(course.moves, state.ply)
+            : state.view === 'review'
+              ? position(opera, state.review - 1)
+              : state.view === 'bot'
+                ? sparBoard
+                : fromFen(puzzleStart);
+        const white =
+          state.view === 'course'
+            ? course.side === 'White'
+            : state.view === 'review'
+              ? false
+              : state.view === 'bot'
+                ? sparWhite
+                : true;
+        if (board[square] && isWhite(board[square]) === white) {
+          state.selected = state.selected === square ? '' : square;
+          state.feedback = '';
+          return;
+        }
+        if (!state.selected) return;
+        const move = state.selected + square;
+        state.selected = '';
+        if (state.view === 'bot') {
+          if (!legal(sparBoard, sparWhite).includes(move)) {
+            state.feedback = 'Choose a legal move.';
+            return;
+          }
+          sparBoard = sparApply(sparBoard, move);
+          sparWhite = !sparWhite;
+          state.sparStatus = botReply();
+          return;
+        }
+        const expected =
+          state.view === 'course'
+            ? course.moves[state.ply]?.[0]
+            : state.view === 'review'
+              ? retry.move
+              : 'e1e8';
+        if (move !== expected) {
+          state.feedback =
+            state.view === 'puzzle'
+              ? 'Look for a check the king cannot escape.'
+              : state.view === 'review'
+                ? 'Try a different move that improves Black’s position.'
+                : 'Try the next move from the Line.';
+          return;
+        }
+        state.feedback = '';
+        if (state.view === 'course') {
+          state.ply = Math.min(state.ply + 2, course.moves.length);
+          if (state.ply === course.moves.length)
+            save('courses', { ...progress.courses, [state.course]: true });
+        } else if (state.view === 'review') {
+          state.retry = 'solved';
+          save('retry', { ...progress.retry, [state.review]: true });
+        } else {
+          state.puzzleDone = true;
+          save('puzzle', true);
+        }
+      }
+      app.addEventListener('change', (event) => {
+        const key = event.target.dataset.filter;
+        if (key) {
+          state[key] = event.target.value;
+          render();
+        }
+      });
+      app.addEventListener('click', (event) => {
+        const control = event.target.closest('button');
+        if (!control || control.disabled) return;
+        if (control.dataset.square) {
+          playSquare(control.dataset.square);
+          render();
+          return;
+        }
+        const [action, arg] = (control.dataset.action || '').split(':');
+        state.selected = '';
+        state.feedback = '';
+        if (action === 'go') {
+          go(arg);
+          return;
+        }
+        if (action === 'course') {
+          Object.assign(state, { course: Number(arg), mode: 'learn', model: false, ply: 0 });
+          go('course');
+          return;
+        }
+        switch (action) {
+          case 'theme':
+            app.dataset.theme = app.dataset.theme === 'dark' ? 'light' : 'dark';
+            save('theme', app.dataset.theme);
+            break;
+          case 'learn':
+            Object.assign(state, { mode: 'learn', model: false, ply: 0 });
+            break;
+          case 'drill':
+            Object.assign(state, {
+              mode: 'drill',
+              model: false,
+              ply: courses[state.course].side === 'Black' ? 1 : 0,
+            });
+            break;
+          case 'line':
+          case 'model':
+            Object.assign(state, { model: action === 'model', ply: 0 });
+            break;
+          case 'step':
+            state.ply += Number(arg);
+            break;
+          case 'ply':
+            state.ply = Number(arg);
+            break;
+          case 'review':
+            Object.assign(state, { review: Number(arg), retry: false });
+            break;
+          case 'retry':
+            state.retry = true;
+            break;
+          case 'retry-exit':
+            state.retry = false;
+            break;
+          case 'hint':
+            state.hint++;
+            break;
+          case 'puzzle-reset':
+            Object.assign(state, { hint: 0, puzzleDone: false });
+            break;
+          case 'bot':
+            state.bot = Number(arg);
+            break;
+          case 'spar':
+            state.spar = true;
+            sparBoard = fromFen(start);
+            sparWhite = true;
+            state.sparStatus = state.botSide === 'Black' ? botReply() : '';
+            break;
+          case 'bot-exit':
+            state.spar = false;
+            break;
+          default:
+            return;
+        }
+        render();
+      });
+      render();
+    </script>
+  </body>
 </html>

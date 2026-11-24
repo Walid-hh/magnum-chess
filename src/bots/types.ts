@@ -44,6 +44,8 @@ export interface BotEngine {
   chooseMove(fen: string, bot: BotProfile): Promise<string | null>;
   /** Suggest a strong move for the player, when the engine can (move hints). */
   suggestMove?(fen: string): Promise<string | null>;
+  /** Cut the running search short (the Bot's turn was abandoned). */
+  stop?(): void;
   /** Release the engine. */
   dispose(): void;
 }

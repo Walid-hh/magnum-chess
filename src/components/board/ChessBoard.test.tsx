@@ -17,8 +17,15 @@ describe('ChessBoard ergonomics', () => {
       </div>,
     );
 
-    await user.keyboard('{ArrowLeft}{ArrowRight}{ArrowUp}{ArrowDown}');
-    expect(onNavigate.mock.calls.map(([dir]) => dir)).toEqual(['prev', 'next', 'start', 'end']);
+    await user.keyboard('{ArrowLeft}{ArrowRight}{ArrowUp}{ArrowDown}{Home}{End}');
+    expect(onNavigate.mock.calls.map(([dir]) => dir)).toEqual([
+      'prev',
+      'next',
+      'start',
+      'end',
+      'start',
+      'end',
+    ]);
 
     onNavigate.mockClear();
     const input = screen.getByLabelText('PGN input');
@@ -63,7 +70,15 @@ describe('PromotionPicker', () => {
     const onSelect = vi.fn();
     const onCancel = vi.fn();
 
-    render(<PromotionPicker color="white" square="e8" orientation="white" onSelect={onSelect} onCancel={onCancel} />);
+    render(
+      <PromotionPicker
+        color="white"
+        square="e8"
+        orientation="white"
+        onSelect={onSelect}
+        onCancel={onCancel}
+      />,
+    );
 
     expect(screen.getByRole('button', { name: /queen/i })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: /rook/i })).toBeInTheDocument();

@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState } from 'react';
-import { CheckCircle2, Lightbulb, RotateCcw, Undo2 } from 'lucide-react';
+import { CheckCircle2, Lightbulb, RotateCcw, Swords, Undo2 } from 'lucide-react';
+import { movesToPgn } from '../../bots';
 import { ChessBoard, type BoardMoveEvent } from '../../components/board';
-import type { BoardArrow, BoardOrientation } from '../../domain';
+import { STARTING_FEN, type BoardArrow, type BoardOrientation } from '../../domain';
 import {
   createDrillSession,
   getDrillView,
@@ -37,6 +38,7 @@ export function OpeningDrillPanel({
   const preferences = useAppStore((s) => s.preferences);
   const setShowCoordinates = useAppStore((s) => s.setShowCoordinates);
   const setSoundEnabled = useAppStore((s) => s.setSoundEnabled);
+  const navigateWithHandoff = useAppStore((s) => s.navigateWithHandoff);
 
   const [session, setSession] = useState(() => createDrillSession(course, lineId));
   const [wrongMove, setWrongMove] = useState<WrongMove | null>(null);
@@ -52,6 +54,20 @@ export function OpeningDrillPanel({
       onDrillCompleted(session);
     }
   }, [onDrillCompleted, session, view.isComplete]);
+
+  /** Spar against a Bot from the drilled Line's final position, keeping the Line as history. */
+  const sparVsBot = () => {
+    navigateWithHandoff('bots', {
+      fen: view.fen,
+      pgn: movesToPgn(
+        STARTING_FEN,
+        session.plies.slice(0, session.ply).map((ply) => ply.san),
+      ),
+      orientation: course.side,
+      sourceWorkspace: 'openings',
+      label: `${course.name} — ${line?.name ?? 'Drilled Line'}`,
+    });
+  };
 
   const handleMove = (move: BoardMoveEvent) => {
     const next = submitDrillMove(session, move.san);
@@ -186,6 +202,10 @@ export function OpeningDrillPanel({
               )}
               <button type="button" className="quiet-btn" onClick={restart}>
                 Drill again
+              </button>
+              <button type="button" className="quiet-btn" onClick={sparVsBot}>
+                <Swords size={15} aria-hidden="true" />
+                <span>Spar vs. Bot</span>
               </button>
             </div>
           </div>

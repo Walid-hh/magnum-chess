@@ -122,7 +122,9 @@ describe('Lichess import', () => {
       5,
     );
 
-    expect(fetch.mock.calls[0]?.[1]).toEqual({ headers: { Accept: 'application/x-ndjson' } });
+    expect(fetch.mock.calls[0]?.[1]).toMatchObject({
+      headers: { Accept: 'application/x-ndjson' },
+    });
     expect(games).toEqual([
       {
         id: 'lichess:abcd1234',
@@ -140,7 +142,67 @@ describe('Lichess import', () => {
   });
 });
 
+describe('Malformed API rows', () => {
+  it('skips null and malformed Lichess rows without aborting the import', async () => {
+    const valid = { id: 'good0001', pgn: '1. e4 e5 *', lastMoveAt: 1_793_000_000_000 };
+    const ndjson = [
+      'null',
+      JSON.stringify({ id: 'badtime1', pgn: '1. d4 *', lastMoveAt: 1e20 }),
+      JSON.stringify({ id: 'badpgn01', pgn: 42 }),
+      '{not json',
+      JSON.stringify(valid),
+    ].join('\n');
+    const fetch = vi.fn<FetchLike>(async () => new Response(ndjson));
+
+    const games = await createGameImportAdapter({ fetch }).fetchRecentGames('lichess', 'someone');
+
+    expect(games.map((g) => [g.id, g.playedAt])).toEqual([
+      ['lichess:badtime1', new Date(0).toISOString()],
+      ['lichess:good0001', new Date(1_793_000_000_000).toISOString()],
+    ]);
+  });
+
+  it('only fetches Chess.com archive URLs on the public player API', async () => {
+    const fetch = stubFetch({
+      [ARCHIVES]: () =>
+        json({
+          archives: [
+            'https://evil.example/pub/player/magnus/games/2026/10',
+            'http://api.chess.com/pub/player/magnus/games/2026/10',
+            'not a url',
+            NOV,
+          ],
+        }),
+      [NOV]: () => json({ games: [null, { uuid: 'u-1', pgn: '1. e4 *', end_time: 'soon' }] }),
+    });
+
+    const games = await createGameImportAdapter({ fetch }).fetchRecentGames('chesscom', 'magnus');
+
+    expect(fetch.mock.calls.map(([url]) => url)).toEqual([ARCHIVES, NOV]);
+    expect(games.map((g) => g.id)).toEqual(['chesscom:u-1']);
+  });
+});
+
 describe('Game import errors', () => {
+  it('gives up with a network error when the site does not answer in time', async () => {
+    vi.useFakeTimers();
+    try {
+      const fetch = vi.fn<FetchLike>(
+        (_url, init) =>
+          new Promise<Response>((_resolve, reject) => {
+            init?.signal?.addEventListener('abort', () => reject(new Error('aborted')));
+          }),
+      );
+      const pending = createGameImportAdapter({ fetch })
+        .fetchRecentGames('lichess', 'someone', 5, { timeoutMs: 1000 })
+        .catch((caught: unknown) => caught);
+      await vi.advanceTimersByTimeAsync(1000);
+      expect(await pending).toMatchObject({ code: 'network' });
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it.each<{ name: string; platform: ImportPlatform; fetch: FetchLike; code: string }>([
     {
       name: 'an unknown username (404)',

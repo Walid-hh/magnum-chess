@@ -62,6 +62,19 @@ describe('Move Classification', () => {
       expected: 'Brilliant',
     },
     {
+      // The queen on h6 already hangs to gxh6; the quiet h3 does not offer it.
+      name: 'a quiet move that leaves an already-hanging queen en prise is only Best',
+      ply: {
+        fenBefore: '6k1/6pp/7Q/8/8/8/6PP/6K1 w - - 0 1',
+        uci: 'h2h3',
+        fenAfter: '6k1/6pp/7Q/8/8/7P/6P1/6K1 b - - 0 1',
+        bestUci: 'h2h3',
+      },
+      cp: 400,
+      previous: undefined,
+      expected: 'Best',
+    },
+    {
       name: 'the same sacrifice in an already lost position is only Best',
       ply: { ...QUEEN_SAC, fenAfter: queenSacAfter.fen(), bestUci: 'd2h6' },
       cp: -900,
@@ -222,6 +235,22 @@ describe('Game Review', () => {
     expect(progress).toEqual([...progress].sort((a, b) => a - b));
     expect(record.title).toBe('Ann vs Ben');
     expect(await storage.getGameReview('r1')).toEqual(record);
+  });
+
+  it('returns the computed Game Review when saving it fails', async () => {
+    const storage = createMemoryStorage();
+    storage.saveGameReview = () => Promise.reject(new Error('QuotaExceededError'));
+    const { engineFactory } = enginePool({});
+    const saveErrors: unknown[] = [];
+
+    const record = await runGameReview('1. e4 e5 *', {
+      engineFactory,
+      storage,
+      onSaveError: (error) => saveErrors.push(error),
+    });
+
+    expect(record.moves.map((m) => m.san)).toEqual(['e4', 'e5']);
+    expect(saveErrors).toHaveLength(1);
   });
 
   it('cancels without leaking workers or saving a partial review', async () => {

@@ -52,9 +52,14 @@ export function usePuzzleTrainer(): PuzzleTrainer {
     let cancelled = false;
     void getStorageRepository()
       .getPuzzleStats()
-      .then((loaded) => {
-        if (!cancelled) setStats(loaded);
-      });
+      .then(
+        (loaded) => {
+          if (!cancelled) setStats(loaded);
+        },
+        () => {
+          // Stats unavailable (storage failure): keep training with the defaults.
+        },
+      );
     return () => {
       cancelled = true;
     };
@@ -91,9 +96,14 @@ export function usePuzzleTrainer(): PuzzleTrainer {
     if (!attempt || recordedAttempt.current === attempt.id) return;
     if (!getAttemptResult(attempt.session)) return;
     recordedAttempt.current = attempt.id;
-    void recordPuzzleOutcome(getStorageRepository(), attempt.session).then((next) => {
-      if (next) setStats(next);
-    });
+    recordPuzzleOutcome(getStorageRepository(), attempt.session).then(
+      (next) => {
+        if (next) setStats(next);
+      },
+      () => {
+        // The outcome could not be saved; the Puzzle itself still counts on screen.
+      },
+    );
   }, [attempt]);
 
   const submitMove = useCallback(

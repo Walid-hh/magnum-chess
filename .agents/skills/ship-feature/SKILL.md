@@ -58,6 +58,7 @@ All test work in this skill follows the **`lean-tests`** skill. Load it yourself
    - Did it add anything the spec puts out of scope?
 
    It returns PASS, or FAIL with findings in the review-panel format. Verify each finding yourself, drop false ones, send confirmed ones back to the builder. This counts toward the 2-round fix cap.
+
 3. When all tasks pass, run the full suite plus the project's checks (typecheck, lint, build, tests). Compare with the baseline: only new failures count. Fix them, max 2 rounds.
 4. Check that no builder weakened or deleted a test. Diff the test files. If an existing test broke, follow `lean-tests` ("When a change breaks existing tests"): fix the code or update the test to the new intended behavior, never skip or loosen it.
 5. **Mutation check** (from `lean-tests`): for each new test, break the line it protects, see it go red, undo your edit by hand. Never undo with `git checkout`, `git restore` or `git stash`. Save `git diff` before and confirm it matches after. Delete tests no realistic break turns red.
@@ -74,16 +75,16 @@ All test work in this skill follows the **`lean-tests`** skill. Load it yourself
 2. For each one, add a test (via **GPT-6.2 Sol `medium`**) only if it passes the `lean-tests` admission gate (the code branches on it, and nothing catches it yet). Otherwise prove it with a manual browser check, a screenshot, or an existing test. Run them.
 3. Write every edge case into **`proof/<slug>/edge-cases.md`**, one row each, tested or not. Nothing is left out because it passed or seemed obvious:
 
-   | # | Edge case | Found by | How it was checked | Evidence | Result |
-   | - | --------- | -------- | ------------------ | -------- | ------ |
-   | 1 | Malformed PGN import | spec | unit test | `rejects malformed PGN` in `checks.txt` | ✅ passes |
-   | 2 | Reload mid-Game Review | proof | UI run + regression test | `ui-evidence.txt` §2, `05-reload.png` | 🐞 bug found, fixed |
-   | 3 | Storage quota exceeded | review | not checked | — | ⚠️ known limit: `<reason>` |
-
+   | #   | Edge case              | Found by | How it was checked       | Evidence                                | Result                     |
+   | --- | ---------------------- | -------- | ------------------------ | --------------------------------------- | -------------------------- |
+   | 1   | Malformed PGN import   | spec     | unit test                | `rejects malformed PGN` in `checks.txt` | ✅ passes                  |
+   | 2   | Reload mid-Game Review | proof    | UI run + regression test | `ui-evidence.txt` §2, `05-reload.png`   | 🐞 bug found, fixed        |
+   | 3   | Storage quota exceeded | review   | not checked              | —                                       | ⚠️ known limit: `<reason>` |
    - **Found by:** spec, phase 4, proof, or review.
    - **How it was checked:** unit test, e2e test, screenshot, video, manual command, or "not checked".
    - **Evidence:** the exact test name, file in `proof/<slug>/`, or command output. Never a claim.
    - **Result:** ✅ passes, 🐞 bug found (and fixed or open), or ⚠️ not checked / known limit, with the reason.
+
 4. Keep the document current. When Phase 5 or 6 finds a new edge case or a bug, add a row (and update the Result when it is fixed).
 
 ## Phase 5 — Proof
@@ -105,15 +106,15 @@ If it is not a UI change, the command output is the proof. No screenshots or vid
 
 Spawn all reviewers **in one message so they run in parallel** on **Gemini 4 Neon (`thought_level: high`)**. Each is a fresh subagent with one lens. Give each the same inputs: `GLOSSARY.md`, `docs/adr/`, `spec.md`, the full diff (`git diff` plus new files), `edge-cases.md`, and the proof folder path. Do not include your opinion of the work.
 
-| Reviewer | Looks for |
-| --- | --- |
-| Spec | Every acceptance criterion met? `GLOSSARY.md` terms respected? Anything out of scope added? Gaps? |
-| Correctness | Bugs, wrong chess/eval logic, worker race conditions, broken error or storage handling. |
-| Tests | Loads `lean-tests` and applies it: do tests prove the criteria? Missing cases, weak asserts, tests that can't fail, padding. |
-| Edge cases | Missing or unproven edge cases in `edge-cases.md`. Tries to find one that breaks it. |
+| Reviewer               | Looks for                                                                                                                                   |
+| ---------------------- | ------------------------------------------------------------------------------------------------------------------------------------------- |
+| Spec                   | Every acceptance criterion met? `GLOSSARY.md` terms respected? Anything out of scope added? Gaps?                                           |
+| Correctness            | Bugs, wrong chess/eval logic, worker race conditions, broken error or storage handling.                                                     |
+| Tests                  | Loads `lean-tests` and applies it: do tests prove the criteria? Missing cases, weak asserts, tests that can't fail, padding.                |
+| Edge cases             | Missing or unproven edge cases in `edge-cases.md`. Tries to find one that breaks it.                                                        |
 | Security & Local-First | XSS via untrusted PGN headers/comments, unsafe HTML injection, storage corruption, accidental backend or `COOP`/`COEP` header dependencies. |
-| Code quality | Fits project patterns, clean module boundaries, duplication, needless complexity, naming. |
-| Proof | Opens screenshots, checks the video file exists if one was needed, checks command output matches claims. |
+| Code quality           | Fits project patterns, clean module boundaries, duplication, needless complexity, naming.                                                   |
+| Proof                  | Opens screenshots, checks the video file exists if one was needed, checks command output matches claims.                                    |
 
 Skip a reviewer only if its lens truly does not apply (e.g., Proof's visual part for a pure chess-logic library change). Say which ones you skipped and why.
 

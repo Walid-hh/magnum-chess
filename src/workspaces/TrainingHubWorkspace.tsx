@@ -28,17 +28,23 @@ function formatAccuracy(value: number | undefined): string {
 
 export function TrainingHubWorkspace() {
   const setWorkspace = useAppStore((s) => s.setWorkspace);
-  const setHandoff = useAppStore((s) => s.setHandoff);
+  const navigateWithHandoff = useAppStore((s) => s.navigateWithHandoff);
   const [progress, setProgress] = useState<TrainingHubProgress | null>(null);
+  const [loadFailed, setLoadFailed] = useState(false);
 
   // Reload whenever the Training Hub mounts (i.e. becomes the active workspace) or the tab regains
   // focus, so progress made in other workspaces shows up immediately.
   useEffect(() => {
     let active = true;
     const refresh = () => {
-      void loadTrainingHubProgress(getStorageRepository()).then((next) => {
-        if (active) setProgress(next);
-      });
+      loadTrainingHubProgress(getStorageRepository()).then(
+        (next) => {
+          if (active) setProgress(next);
+        },
+        () => {
+          if (active) setLoadFailed(true);
+        },
+      );
     };
     refresh();
     const onVisible = () => {
@@ -54,11 +60,16 @@ export function TrainingHubWorkspace() {
   const launch = useCallback<Launch>(
     (workspace, handoff) => {
       if (handoff) {
-        setHandoff({ fen: STARTING_FEN, sourceWorkspace: 'training-hub', ...handoff });
+        navigateWithHandoff(workspace, {
+          fen: STARTING_FEN,
+          sourceWorkspace: 'training-hub',
+          ...handoff,
+        });
+      } else {
+        setWorkspace(workspace);
       }
-      setWorkspace(workspace);
     },
-    [setHandoff, setWorkspace],
+    [navigateWithHandoff, setWorkspace],
   );
 
   return (
@@ -100,7 +111,9 @@ export function TrainingHubWorkspace() {
         </div>
       ) : (
         <p className="text-sm text-[var(--muted)]" role="status">
-          Loading your local progress…
+          {loadFailed
+            ? 'Your local progress could not be loaded. Training still works; progress may not be saved.'
+            : 'Loading your local progress…'}
         </p>
       )}
     </div>

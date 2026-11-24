@@ -28,11 +28,7 @@
 /* Warm parchment-wood board palette matching Magnum-Chess mockup */
 .magnum-cg-wrap cg-board {
   background-color: var(--board-light);
-  background-image:
-    repeating-conic-gradient(
-      var(--board-dark) 0% 25%,
-      var(--board-light) 0% 50%
-    );
+  background-image: repeating-conic-gradient(var(--board-dark) 0% 25%, var(--board-light) 0% 50%);
   background-size: 25% 25%;
 }
 

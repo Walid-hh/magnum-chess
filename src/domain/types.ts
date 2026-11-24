@@ -131,6 +131,8 @@ export interface CrossModeHandoff {
   pgn?: string;
   orientation?: BoardOrientation;
   sourceWorkspace: WorkspaceId;
+  /** Workspace meant to consume this handoff; others ignore it. */
+  targetWorkspace?: WorkspaceId;
   label?: string;
   /** Saved Game Review to reopen in the Analysis workspace. */
   reviewId?: string;

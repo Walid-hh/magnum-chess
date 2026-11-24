@@ -14,7 +14,7 @@ description: Run the real Magnum-Chess app with live Stockfish WASM workers and 
    - screenshots (and video for multi-step flows such as Game Review → Retry Drill, Drill Mode, or Hint Ladder progression);
    - console and network check (zero uncaught errors; no unexpected external network calls for offline flows);
    - build/test/typecheck command output.
-   Save all evidence to `proof/<spec-or-feature>/` in the main checkout (gitignored). From a worktree, use `$(git rev-parse --path-format=absolute --git-common-dir)/../proof/<spec-or-feature>/` so evidence survives worktree deletion.
+     Save all evidence to `proof/<spec-or-feature>/` in the main checkout (gitignored). From a worktree, use `$(git rev-parse --path-format=absolute --git-common-dir)/../proof/<spec-or-feature>/` so evidence survives worktree deletion.
 4. Fix what fails (delegate coding fixes to Claude Opus 5.5 at `effort: medium` and test updates to GPT-6.2 Sol at `reasoningEffort: medium`), then run that case again.
 5. Add a `Case | Source (spec/edge) | Expected | Actual` table to the PR body, with the commit SHA it ran on and the evidence folder path.
 6. Stop the local dev/preview server cleanly.

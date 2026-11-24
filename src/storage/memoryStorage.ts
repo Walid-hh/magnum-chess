@@ -7,7 +7,12 @@ import {
   type PuzzleStats,
   type UserPreferences,
 } from '../domain';
-import { applyPuzzleAttempt, normalizePreferences, normalizePuzzleStats } from './normalize';
+import {
+  applyPuzzleAttempt,
+  emptyOpeningProgress,
+  normalizePreferences,
+  normalizePuzzleStats,
+} from './normalize';
 import type { StorageRepository } from './StorageRepository';
 
 function clone<T>(value: T): T {
@@ -80,6 +85,17 @@ export function createMemoryStorage(initial: MemoryStorageInitialState = {}): St
 
     async saveOpeningProgress(progress) {
       openingProgress.set(progress.courseId, clone(progress));
+    },
+
+    async updateOpeningProgress(courseId, updater) {
+      // Synchronous read-modify-write: no other call can interleave between get and set.
+      const stored = openingProgress.get(courseId);
+      const current = stored ? clone(stored) : emptyOpeningProgress(courseId);
+      const next = updater(current);
+      if (next !== current) {
+        openingProgress.set(courseId, clone(next));
+      }
+      return clone(next);
     },
 
     async getPuzzleStats() {

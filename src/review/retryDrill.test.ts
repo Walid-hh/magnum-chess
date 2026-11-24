@@ -77,6 +77,28 @@ describe('Retry Drill moments', () => {
     expect(moment?.fenBefore).toBe(fenAfter(['e4', 'e5', 'Qh5']));
     expect(moment?.playedSan).toBe('Nc6');
   });
+
+  it('finds mistakes in a game that starts from a Black-to-move FEN at move 12', () => {
+    const start = '4k3/8/8/8/8/8/4P3/4K3 b - - 0 12';
+    const afterKd7 = '8/3k4/8/8/8/8/4P3/4K3 w - - 1 13';
+    const move = (ply: number, san: string, uci: string, classification: MoveClassification) =>
+      ({ ply, san, uci, fen: '', classification, evalCp: 0, mateIn: null }) as EvaluatedMove;
+    const custom: GameReviewRecord = {
+      ...review(),
+      pgn: `[SetUp "1"]\n[FEN "${start}"]\n\n12... Kd7 13. e4 Ke6 *`,
+      moves: [
+        move(24, 'Kd7', 'e8d7', 'Mistake'),
+        move(25, 'e4', 'e2e4', 'Blunder'),
+        move(26, 'Ke6', 'd7e6', 'Best'),
+      ],
+    };
+
+    const moments = extractRetryDrillMoments(custom, 'both');
+    expect(moments.map((m) => [m.ply, m.side, m.fenBefore])).toEqual([
+      [24, 'black', start],
+      [25, 'white', afterKd7],
+    ]);
+  });
 });
 
 // White to move after 1. e4 e5; the game's 2. Qh5 was the Inaccuracy, Nf3 is best.

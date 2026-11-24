@@ -7,7 +7,15 @@ import {
   type PuzzleStats,
   type UserPreferences,
 } from '../domain';
-import { applyPuzzleAttempt, normalizePreferences, normalizePuzzleStats } from './normalize';
+import { createMemoryStorage } from './memoryStorage';
+import {
+  applyPuzzleAttempt,
+  emptyOpeningProgress,
+  normalizeGameReviewRecord,
+  normalizeOpeningProgress,
+  normalizePreferences,
+  normalizePuzzleStats,
+} from './normalize';
 import type { StorageRepository } from './StorageRepository';
 
 export const PREFERENCES_STORAGE_KEY = 'magnum-chess:preferences:v1';
@@ -58,26 +66,52 @@ export interface BrowserStorageOptions {
 export function createBrowserStorage(options: BrowserStorageOptions = {}): StorageRepository {
   const dbName = options.dbName ?? DEFAULT_DB_NAME;
   let dbPromise: Promise<IDBPDatabase<MagnumChessDB>> | null = null;
+  // Once IndexedDB fails to open, keep everything in memory for this session so the app never
+  // hangs on a rejected database and records are not split across two stores.
+  let fallback: StorageRepository | null = null;
 
-  const getDb = () => {
-    if (!dbPromise) {
-      dbPromise = openDB<MagnumChessDB>(dbName, DB_VERSION, {
-        upgrade(db) {
-          if (!db.objectStoreNames.contains('gameReviews')) {
-            const store = db.createObjectStore('gameReviews', { keyPath: 'id' });
-            store.createIndex('by-updatedAt', 'updatedAt');
-          }
-          if (!db.objectStoreNames.contains('openingProgress')) {
-            db.createObjectStore('openingProgress', { keyPath: 'courseId' });
-          }
-          if (!db.objectStoreNames.contains('puzzleStats')) {
-            db.createObjectStore('puzzleStats');
-          }
-        },
-      });
+  const openDatabase = () =>
+    openDB<MagnumChessDB>(dbName, DB_VERSION, {
+      upgrade(db) {
+        if (!db.objectStoreNames.contains('gameReviews')) {
+          const store = db.createObjectStore('gameReviews', { keyPath: 'id' });
+          store.createIndex('by-updatedAt', 'updatedAt');
+        }
+        if (!db.objectStoreNames.contains('openingProgress')) {
+          db.createObjectStore('openingProgress', { keyPath: 'courseId' });
+        }
+        if (!db.objectStoreNames.contains('puzzleStats')) {
+          db.createObjectStore('puzzleStats');
+        }
+      },
+      terminated() {
+        // The browser closed the connection; reopen on the next call.
+        dbPromise = null;
+      },
+    });
+
+  /** Resolve the open database, or `null` when this session runs on the in-memory fallback. */
+  const getDb = async (): Promise<IDBPDatabase<MagnumChessDB> | null> => {
+    if (fallback) {
+      return null;
     }
-    return dbPromise;
+    if (typeof indexedDB === 'undefined') {
+      fallback = createMemoryStorage();
+      return null;
+    }
+    if (!dbPromise) {
+      dbPromise = openDatabase();
+    }
+    try {
+      return await dbPromise;
+    } catch {
+      dbPromise = null;
+      fallback ??= createMemoryStorage();
+      return null;
+    }
   };
+
+  const memory = () => fallback as StorageRepository;
 
   return {
     async getPreferences() {
@@ -93,56 +127,87 @@ export function createBrowserStorage(options: BrowserStorageOptions = {}): Stora
 
     async listGameReviews() {
       const db = await getDb();
-      const records = await db.getAll('gameReviews');
+      if (!db) return memory().listGameReviews();
+      const records = (await db.getAll('gameReviews'))
+        .map(normalizeGameReviewRecord)
+        .filter((record): record is GameReviewRecord => record !== null);
       return records.sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
     },
 
     async getGameReview(id) {
       const db = await getDb();
-      return (await db.get('gameReviews', id)) ?? null;
+      if (!db) return memory().getGameReview(id);
+      return normalizeGameReviewRecord(await db.get('gameReviews', id));
     },
 
     async saveGameReview(record) {
       const db = await getDb();
+      if (!db) return memory().saveGameReview(record);
       await db.put('gameReviews', record);
     },
 
     async deleteGameReview(id) {
       const db = await getDb();
+      if (!db) return memory().deleteGameReview(id);
       await db.delete('gameReviews', id);
     },
 
     async listOpeningProgress() {
       const db = await getDb();
-      return db.getAll('openingProgress');
+      if (!db) return memory().listOpeningProgress();
+      return (await db.getAll('openingProgress'))
+        .map((item) => normalizeOpeningProgress(item))
+        .filter((item): item is OpeningProgress => item !== null);
     },
 
     async getOpeningProgress(courseId) {
       const db = await getDb();
-      return (await db.get('openingProgress', courseId)) ?? null;
+      if (!db) return memory().getOpeningProgress(courseId);
+      return normalizeOpeningProgress(await db.get('openingProgress', courseId), courseId);
     },
 
     async saveOpeningProgress(progress) {
       const db = await getDb();
+      if (!db) return memory().saveOpeningProgress(progress);
       await db.put('openingProgress', progress);
+    },
+
+    async updateOpeningProgress(courseId, updater) {
+      const db = await getDb();
+      if (!db) return memory().updateOpeningProgress(courseId, updater);
+      const tx = db.transaction('openingProgress', 'readwrite');
+      const current =
+        normalizeOpeningProgress(await tx.store.get(courseId), courseId) ??
+        emptyOpeningProgress(courseId);
+      const next = updater(current);
+      if (next !== current) {
+        await tx.store.put(next);
+      }
+      await tx.done;
+      return next;
     },
 
     async getPuzzleStats() {
       const db = await getDb();
+      if (!db) return memory().getPuzzleStats();
       const stored = await db.get('puzzleStats', PUZZLE_STATS_KEY);
       return normalizePuzzleStats(stored);
     },
 
     async recordPuzzleAttempt(outcome: PuzzleAttemptOutcome) {
       const db = await getDb();
-      const current = normalizePuzzleStats(await db.get('puzzleStats', PUZZLE_STATS_KEY));
+      if (!db) return memory().recordPuzzleAttempt(outcome);
+      const tx = db.transaction('puzzleStats', 'readwrite');
+      const current = normalizePuzzleStats(await tx.store.get(PUZZLE_STATS_KEY));
       const next = applyPuzzleAttempt(current, outcome);
-      await db.put('puzzleStats', next, PUZZLE_STATS_KEY);
+      await tx.store.put(next, PUZZLE_STATS_KEY);
+      await tx.done;
       return next;
     },
 
     async savePuzzleStats(stats) {
       const db = await getDb();
+      if (!db) return memory().savePuzzleStats(stats);
       await db.put('puzzleStats', normalizePuzzleStats(stats), PUZZLE_STATS_KEY);
     },
   };

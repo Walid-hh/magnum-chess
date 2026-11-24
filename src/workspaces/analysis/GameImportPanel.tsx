@@ -1,4 +1,4 @@
-import { useRef, useState, type FormEvent } from 'react';
+import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { CloudDownload, Loader2 } from 'lucide-react';
 import {
   IMPORT_PLATFORM_LABELS,
@@ -35,15 +35,30 @@ export function GameImportPanel({ adapter, onSelectGame }: GameImportPanelProps)
   const [games, setGames] = useState<ImportedGame[]>([]);
   const [fetchedFor, setFetchedFor] = useState('');
   const requestRef = useRef(0);
+  const abortRef = useRef<AbortController | null>(null);
+
+  // Abort an in-flight import when the panel unmounts.
+  useEffect(
+    () => () => {
+      requestRef.current++;
+      abortRef.current?.abort();
+    },
+    [],
+  );
 
   const handleFetch = async (event: FormEvent) => {
     event.preventDefault();
     const request = ++requestRef.current;
+    abortRef.current?.abort();
+    const controller = new AbortController();
+    abortRef.current = controller;
     setLoading(true);
     setError(null);
     setGames([]);
     try {
-      const fetched = await adapter.fetchRecentGames(platform, username);
+      const fetched = await adapter.fetchRecentGames(platform, username, undefined, {
+        signal: controller.signal,
+      });
       if (request !== requestRef.current) return;
       setGames(fetched);
       setFetchedFor(username.trim());
@@ -55,6 +70,7 @@ export function GameImportPanel({ adapter, onSelectGame }: GameImportPanelProps)
           : `Importing games failed. ${PASTE_PGN_FALLBACK}`,
       );
     } finally {
+      if (abortRef.current === controller) abortRef.current = null;
       if (request === requestRef.current) setLoading(false);
     }
   };

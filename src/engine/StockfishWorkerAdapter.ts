@@ -28,7 +28,12 @@ export interface StockfishWorkerAdapterOptions {
   createWorker?: () => UciWorker;
   /** Depth used when `analyze` gets neither `depth` nor `movetime`. */
   defaultDepth?: number;
+  /** How long to wait for `uciok`/`readyok` before treating the worker as crashed. */
+  startupTimeoutMs?: number;
 }
+
+/** Default time limit for the UCI handshake (`uciok`, `readyok`). */
+export const ENGINE_STARTUP_TIMEOUT_MS = 10_000;
 
 /** File names of the single-threaded lite build (ADR-0002); copied into `public/stockfish/` by vite.config.ts. */
 export const STOCKFISH_WORKER_FILE = 'stockfish-18-lite-single.js';
@@ -66,6 +71,7 @@ const DEFAULT_DEPTH = 18;
 export class StockfishWorkerAdapter implements EngineAdapter {
   private readonly createWorker: () => UciWorker;
   private readonly defaultDepth: number;
+  private readonly startupTimeoutMs: number;
   private worker: UciWorker | null = null;
   private uciReady: Promise<void> | null = null;
   private resolveUciReady: (() => void) | null = null;
@@ -79,6 +85,7 @@ export class StockfishWorkerAdapter implements EngineAdapter {
     this.createWorker =
       options.createWorker ?? (() => new Worker(getStockfishWorkerUrl()) as unknown as UciWorker);
     this.defaultDepth = options.defaultDepth ?? DEFAULT_DEPTH;
+    this.startupTimeoutMs = options.startupTimeoutMs ?? ENGINE_STARTUP_TIMEOUT_MS;
   }
 
   analyze(fen: string, options: AnalyzeOptions = {}): Promise<EngineLine[]> {
@@ -217,6 +224,27 @@ export class StockfishWorkerAdapter implements EngineAdapter {
     });
   }
 
+  /**
+   * Wait for a handshake reply; if the worker stays silent too long (a hung WASM load), treat it
+   * as crashed so the search rejects instead of hanging forever.
+   */
+  private async withStartupTimeout(worker: UciWorker, ready: Promise<void> | null): Promise<void> {
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const timedOut = new Promise<void>((resolve) => {
+      timer = setTimeout(() => {
+        if (this.worker === worker) {
+          this.handleCrash(new EngineCrashedError('Stockfish did not start in time'));
+        }
+        resolve();
+      }, this.startupTimeoutMs);
+    });
+    try {
+      await Promise.race([ready, timedOut]);
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+
   private async startNext(): Promise<void> {
     const request = this.pending;
     if (!request || this.active || this.disposed) {
@@ -226,7 +254,7 @@ export class StockfishWorkerAdapter implements EngineAdapter {
     this.active = request;
 
     const worker = this.ensureWorker();
-    await this.uciReady;
+    await this.withStartupTimeout(worker, this.uciReady);
     if (this.active !== request || this.worker !== worker) {
       return;
     }
@@ -242,7 +270,7 @@ export class StockfishWorkerAdapter implements EngineAdapter {
       }
     }
     worker.postMessage(`position fen ${request.fen}`);
-    await this.waitReady(worker);
+    await this.withStartupTimeout(worker, this.waitReady(worker));
     if (this.active !== request || this.worker !== worker) {
       return;
     }

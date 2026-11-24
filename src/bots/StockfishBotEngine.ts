@@ -114,6 +114,10 @@ export class StockfishBotEngine implements BotEngine {
     return uci && isLegalUci(fen, uci) ? uci : null;
   }
 
+  stop(): void {
+    this.engine?.stop();
+  }
+
   dispose(): void {
     this.engine?.dispose();
   }

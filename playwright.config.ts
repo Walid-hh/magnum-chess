@@ -1,9 +1,11 @@
 import fs from 'node:fs';
 import { defineConfig, devices } from '@playwright/test';
 
-const systemChromium = ['/usr/bin/chromium', '/usr/bin/google-chrome', '/usr/bin/chromium-browser'].find(
-  (candidate) => fs.existsSync(candidate),
-);
+const systemChromium = [
+  '/usr/bin/chromium',
+  '/usr/bin/google-chrome',
+  '/usr/bin/chromium-browser',
+].find((candidate) => fs.existsSync(candidate));
 
 const executablePath = process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH ?? systemChromium;
 
