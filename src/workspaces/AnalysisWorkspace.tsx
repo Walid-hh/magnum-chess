@@ -9,12 +9,14 @@ import {
   CornerUpLeft,
   MoveUpRight,
   RotateCcw,
+  Swords,
   Upload,
 } from 'lucide-react';
 import {
   createAnalysisState,
   getCurrentNode,
   getMainLine,
+  getPath,
   goToNode,
   isOnMainLine,
   navigate,
@@ -24,6 +26,7 @@ import {
   returnToMainLine,
   type AnalysisState,
 } from '../analysis';
+import { movesToPgn } from '../bots';
 import { ChessBoard, type BoardMoveEvent, type NavigationDirection } from '../components/board';
 import type { BoardArrow, BoardOrientation, CrossModeHandoff } from '../domain';
 import { createStockfishEngine, sideToMoveFromFen, type EngineAdapter } from '../engine';
@@ -76,6 +79,8 @@ export function AnalysisWorkspace({
   const setSoundEnabled = useAppStore((s) => s.setSoundEnabled);
   const handoff = useAppStore((s) => s.handoff);
   const clearHandoff = useAppStore((s) => s.clearHandoff);
+  const setHandoff = useAppStore((s) => s.setHandoff);
+  const setWorkspace = useAppStore((s) => s.setWorkspace);
 
   const [orientation, setOrientation] = useState<BoardOrientation>(
     preferences.defaultBoardOrientation,
@@ -97,7 +102,8 @@ export function AnalysisWorkspace({
   }, [engineFactory]);
 
   useEffect(() => {
-    if (!handoff) return;
+    // Handoffs this workspace sends (Spar vs. Bot) are not for it.
+    if (!handoff || handoff.sourceWorkspace === 'analysis') return;
     const { state, error } = stateFromHandoff(handoff);
     if (state) {
       setAnalysis(state);
@@ -175,6 +181,19 @@ export function AnalysisWorkspace({
           ? `Loaded PGN: ${white} vs ${black}`
           : 'Loaded PGN game',
     );
+  };
+
+  const handleSpar = () => {
+    const path = getPath(analysis.tree, analysis.currentId);
+    const sans = path.flatMap((node) => (node.move ? [node.move.san] : []));
+    setHandoff({
+      fen,
+      pgn: movesToPgn(path[0]?.fen ?? fen, sans),
+      orientation,
+      sourceWorkspace: 'analysis',
+      label: loadedLabel ?? 'Analysis position',
+    });
+    setWorkspace('bots');
   };
 
   const handleReset = () => {
@@ -285,10 +304,16 @@ export function AnalysisWorkspace({
                   Game &amp; variations
                 </h2>
               </div>
-              <button type="button" className="quiet-btn" onClick={handleReset}>
-                <RotateCcw size={15} aria-hidden="true" />
-                <span>New board</span>
-              </button>
+              <div className="flex flex-wrap gap-2">
+                <button type="button" className="quiet-btn" onClick={handleSpar}>
+                  <Swords size={15} aria-hidden="true" />
+                  <span>Spar vs. Bot</span>
+                </button>
+                <button type="button" className="quiet-btn" onClick={handleReset}>
+                  <RotateCcw size={15} aria-hidden="true" />
+                  <span>New board</span>
+                </button>
+              </div>
             </div>
 
             <div
