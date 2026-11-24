@@ -5,6 +5,7 @@ import {
   ChevronLast,
   ChevronLeft,
   ChevronRight,
+  CloudDownload,
   Cpu,
   CornerUpLeft,
   MoveUpRight,
@@ -32,21 +33,42 @@ import type {
   BoardArrow,
   BoardOrientation,
   CrossModeHandoff,
+  BoardSquareHighlight,
   EvaluatedMove,
   GameReviewRecord,
+  GameSource,
   MoveClassification,
+  Side,
 } from '../domain';
 import { createStockfishEngine, sideToMoveFromFen, type EngineAdapter } from '../engine';
-import { mainLineToPgn } from '../review';
+import {
+  createGameImportAdapter,
+  IMPORT_PLATFORM_LABELS,
+  type GameImportAdapter,
+  type ImportedGame,
+} from '../import';
+import {
+  currentRetryMoment,
+  isCurrentMomentSolved,
+  isRetryDrillComplete,
+  mainLineToPgn,
+  retryDrillHint,
+  retryDrillSides,
+  type RetryDrillSide,
+  type RetryDrillSummary,
+} from '../review';
 import { getStorageRepository } from '../storage';
 import { useAppStore } from '../store/useAppStore';
 import { EngineLines } from './analysis/EngineLines';
 import { EvaluationBar } from './analysis/EvaluationBar';
 import { EvaluationGraph } from './analysis/EvaluationGraph';
+import { GameImportPanel } from './analysis/GameImportPanel';
 import { GameReviewPanel } from './analysis/GameReviewPanel';
 import { MoveTree } from './analysis/MoveTree';
+import { RetryDrillPanel } from './analysis/RetryDrillPanel';
 import { useEngineAnalysis } from './analysis/useEngineAnalysis';
 import { useGameReview } from './analysis/useGameReview';
+import { useRetryDrill } from './analysis/useRetryDrill';
 
 export const ANALYSIS_MULTI_PV = 3;
 export const ANALYSIS_DEPTH = 22;
@@ -59,7 +81,13 @@ export interface AnalysisWorkspaceProps {
    * disposed when the review ends, is cancelled, or the workspace unmounts.
    */
   reviewEngineFactory?: () => EngineAdapter | null;
+  /** Fetches recent public games from Chess.com / Lichess. Defaults to the browser adapter. */
+  gameImportAdapter?: GameImportAdapter;
 }
+
+const defaultGameImportAdapter = createGameImportAdapter();
+
+type LoaderTab = 'paste' | 'import';
 
 /** Placement, side to move and castling rights; ignores en-passant notation differences between tools. */
 function positionKey(fen: string): string {
@@ -111,6 +139,7 @@ function reviewedNodes(
 export function AnalysisWorkspace({
   engineFactory = createStockfishEngine,
   reviewEngineFactory = createStockfishEngine,
+  gameImportAdapter = defaultGameImportAdapter,
 }: AnalysisWorkspaceProps = {}) {
   const preferences = useAppStore((s) => s.preferences);
   const setShowCoordinates = useAppStore((s) => s.setShowCoordinates);
@@ -127,12 +156,33 @@ export function AnalysisWorkspace({
   const [inputText, setInputText] = useState('');
   const [inputError, setInputError] = useState<string | null>(null);
   const [loadedLabel, setLoadedLabel] = useState<string | null>(null);
+  const [loadedSource, setLoadedSource] = useState<GameSource | undefined>(undefined);
+  const [importedUsername, setImportedUsername] = useState<string | null>(null);
+  const [loaderTab, setLoaderTab] = useState<LoaderTab>('paste');
   const [engineEnabled, setEngineEnabled] = useState(true);
   const [showBestMove, setShowBestMove] = useState(true);
   const [engine, setEngine] = useState<EngineAdapter | null>(null);
   const storage = useMemo(() => getStorageRepository(), []);
   const gameReview = useGameReview(reviewEngineFactory, storage);
-  const { open: openReview, openById: openReviewById, close: closeReview } = gameReview;
+  const { open: openReview, openById: openReviewById, close: closeReview, save } = gameReview;
+
+  /** Remember which mistakes were fixed so the Training Hub can track Retry Drill progress. */
+  const handleDrillComplete = useCallback(
+    (review: GameReviewRecord, summary: RetryDrillSummary) => {
+      const plies = new Set([...review.retryCompletedPlies, ...summary.solvedPlies]);
+      void save({
+        ...review,
+        retryCompletedPlies: [...plies].sort((a, b) => a - b),
+        updatedAt: new Date().toISOString(),
+      });
+    },
+    [save],
+  );
+  const retryDrill = useRetryDrill(reviewEngineFactory, handleDrillComplete);
+  const { start: startDrill, exit: exitDrill } = retryDrill;
+  const drillState = retryDrill.state;
+  const drillMoment = drillState ? currentRetryMoment(drillState) : null;
+  const drillActive = drillState !== null && !isRetryDrillComplete(drillState);
 
   useEffect(() => {
     const created = engineFactory();
@@ -150,22 +200,44 @@ export function AnalysisWorkspace({
         setInputError(`This saved Game Review has an unreadable PGN: ${parsed.error}`);
         return;
       }
+      exitDrill();
       setAnalysis(parsed.value.state);
       setInputError(null);
       setLoadedLabel(`Opened Game Review: ${review.title}`);
+      setLoadedSource(review.source);
       openReview(review);
     },
-    [openReview],
+    [openReview, exitDrill],
   );
+
+  /** Start a Retry Drill on the shown Game Review for `side`. */
+  const handleStartDrill = useCallback(
+    (review: GameReviewRecord, side: RetryDrillSide) => {
+      if (!startDrill(review, side)) {
+        setInputError(
+          'This Game Review has no Inaccuracies, Mistakes, Misses or Blunders to retry.',
+        );
+      }
+    },
+    [startDrill],
+  );
+
+  // Face the board toward whoever has to find the better move.
+  const drillSide = drillMoment?.side;
+  useEffect(() => {
+    if (drillSide) setOrientation(drillSide);
+  }, [drillSide]);
 
   useEffect(() => {
     // Handoffs this workspace sends (Spar vs. Bot) are not for it.
     if (!handoff || handoff.sourceWorkspace === 'analysis') return;
     if (handoff.reviewId) {
-      const reviewId = handoff.reviewId;
+      const { reviewId, startRetryDrill } = handoff;
       clearHandoff();
       void openReviewById(reviewId).then((review) => {
-        if (review) showReview(review);
+        if (!review) return;
+        showReview(review);
+        if (startRetryDrill) handleStartDrill(review, startRetryDrill);
       });
       return;
     }
@@ -179,7 +251,7 @@ export function AnalysisWorkspace({
       setOrientation(handoff.orientation);
     }
     clearHandoff();
-  }, [handoff, clearHandoff, openReviewById, showReview]);
+  }, [handoff, clearHandoff, openReviewById, showReview, handleStartDrill]);
 
   const current = getCurrentNode(analysis);
   const fen = current.fen;
@@ -188,8 +260,9 @@ export function AnalysisWorkspace({
   const canGoBack = current.parentId !== null;
   const canGoForward = current.children.length > 0;
 
+  // Live engine lines would give the Retry Drill answer away, so they pause during a drill.
   const engineState = useEngineAnalysis(engine, fen, {
-    enabled: engineEnabled,
+    enabled: engineEnabled && !drillActive,
     multiPv: ANALYSIS_MULTI_PV,
     depth: ANALYSIS_DEPTH,
   });
@@ -223,8 +296,53 @@ export function AnalysisWorkspace({
   }, []);
 
   const handleRunReview = () => {
-    void gameReview.run(mainLineToPgn(analysis.tree));
+    void gameReview.run(mainLineToPgn(analysis.tree), loadedSource);
   };
+
+  const retrySides = useMemo<Side[]>(
+    () => (gameReview.review ? retryDrillSides(gameReview.review) : []),
+    [gameReview.review],
+  );
+  const preferredDrillSide = useMemo<Side | undefined>(() => {
+    const review = gameReview.review;
+    if (!review || !importedUsername) return undefined;
+    const name = importedUsername.toLowerCase();
+    if (review.whitePlayer?.toLowerCase() === name) return 'white';
+    if (review.blackPlayer?.toLowerCase() === name) return 'black';
+    return undefined;
+  }, [gameReview.review, importedUsername]);
+
+  // Retry Drill board: the mistake position, the attempt being judged, or the accepted move.
+  const drillAttempt = drillState?.lastAttempt ?? null;
+  const drillSolved = drillState ? isCurrentMomentSolved(drillState) : false;
+  const drillFen = drillMoment
+    ? (retryDrill.pendingFen ??
+      (drillSolved && drillAttempt?.fenAfter ? drillAttempt.fenAfter : drillMoment.fenBefore))
+    : null;
+  const drillHint = useMemo(() => (drillState ? retryDrillHint(drillState) : {}), [drillState]);
+  const drillArrows = useMemo<BoardArrow[]>(
+    () =>
+      drillHint.arrow
+        ? [{ orig: drillHint.arrow.from as Key, dest: drillHint.arrow.to as Key, brush: 'green' }]
+        : [],
+    [drillHint],
+  );
+  const drillHighlights = useMemo<BoardSquareHighlight[]>(
+    () =>
+      drillHint.square && !drillHint.arrow
+        ? [{ square: drillHint.square as Key, brush: 'yellow' }]
+        : [],
+    [drillHint],
+  );
+  const drillLastMove = useMemo<[Key, Key] | undefined>(() => {
+    const uci = drillSolved ? drillAttempt?.uci : undefined;
+    return uci ? [uci.slice(0, 2) as Key, uci.slice(2, 4) as Key] : undefined;
+  }, [drillSolved, drillAttempt]);
+  const { attempt: drillAttemptMove } = retryDrill;
+  const handleDrillMove = useCallback(
+    (move: BoardMoveEvent) => drillAttemptMove(move.uci, move.fen),
+    [drillAttemptMove],
+  );
 
   const lastMove = useMemo<[Key, Key] | undefined>(
     () => (current.move ? [current.move.from, current.move.to] : undefined),
@@ -260,8 +378,11 @@ export function AnalysisWorkspace({
       return;
     }
     const { kind, state } = parsed.value;
+    exitDrill();
     setAnalysis(state);
     setInputError(null);
+    setLoadedSource(kind === 'fen' ? 'fen' : 'pgn');
+    setImportedUsername(null);
     closeReview();
     const { White: white, Black: black } = state.tree.headers;
     setLoadedLabel(
@@ -270,6 +391,25 @@ export function AnalysisWorkspace({
         : white && black
           ? `Loaded PGN: ${white} vs ${black}`
           : 'Loaded PGN game',
+    );
+  };
+
+  const handleImportGame = (game: ImportedGame, username: string) => {
+    const parsed = parseAnalysisInput(game.pgn);
+    if (!parsed.ok) {
+      setInputError(
+        `That ${IMPORT_PLATFORM_LABELS[game.platform]} game has an unreadable PGN: ${parsed.error}`,
+      );
+      return;
+    }
+    exitDrill();
+    setAnalysis(parsed.value.state);
+    setInputError(null);
+    setLoadedSource(game.platform);
+    setImportedUsername(username);
+    closeReview();
+    setLoadedLabel(
+      `Imported from ${IMPORT_PLATFORM_LABELS[game.platform]}: ${game.white.username} vs ${game.black.username}`,
     );
   };
 
@@ -287,14 +427,18 @@ export function AnalysisWorkspace({
   };
 
   const handleReset = () => {
+    exitDrill();
+    setLoadedSource(undefined);
+    setImportedUsername(null);
     setAnalysis(createAnalysisState());
     setInputError(null);
     setLoadedLabel(null);
     closeReview();
   };
 
-  const engineMessage =
-    engineState.status === 'unavailable'
+  const engineMessage = drillActive
+    ? 'Engine lines are hidden during the Retry Drill.'
+    : engineState.status === 'unavailable'
       ? 'Stockfish is unavailable in this browser (Web Workers or WebAssembly are missing).'
       : engineState.status === 'off'
         ? 'Engine is off. Turn it on to see live lines.'
@@ -323,15 +467,18 @@ export function AnalysisWorkspace({
             orientation={orientation}
           />
           <ChessBoard
-            fen={fen}
+            fen={drillFen ?? fen}
             orientation={orientation}
-            lastMove={lastMove}
-            arrows={arrows}
+            lastMove={drillFen ? drillLastMove : lastMove}
+            arrows={drillFen ? drillArrows : arrows}
+            highlights={drillFen ? drillHighlights : []}
+            interactive={!drillFen || (!drillSolved && retryDrill.pendingFen === null)}
+            allowedColor={drillMoment ? drillMoment.side : 'both'}
             showCoordinates={preferences.showCoordinates}
             soundEnabled={preferences.soundEnabled}
-            enableKeyboardNavigation
+            enableKeyboardNavigation={!drillFen}
             showControls
-            onMove={handleBoardMove}
+            onMove={drillFen ? handleDrillMove : handleBoardMove}
             onNavigate={handleNavigate}
             onOrientationChange={setOrientation}
             onToggleCoordinates={(next) => void setShowCoordinates(next)}
@@ -349,13 +496,22 @@ export function AnalysisWorkspace({
         </div>
 
         <div className="grid gap-4">
-          <GameReviewPanel
-            controller={gameReview}
-            canRun={mainLineMoveCount > 0}
-            onRun={handleRunReview}
-            onOpenSaved={showReview}
-            activeMove={activeReviewedMove}
-          />
+          {drillState ? (
+            <RetryDrillPanel controller={retryDrill} />
+          ) : (
+            <GameReviewPanel
+              controller={gameReview}
+              canRun={mainLineMoveCount > 0}
+              onRun={handleRunReview}
+              onOpenSaved={showReview}
+              activeMove={activeReviewedMove}
+              retrySides={retrySides}
+              preferredRetrySide={preferredDrillSide}
+              onStartRetryDrill={(side) => {
+                if (gameReview.review) handleStartDrill(gameReview.review, side);
+              }}
+            />
+          )}
 
           <section className="surface-card grid gap-3" aria-labelledby="engine-heading">
             <div className="flex flex-wrap items-center justify-between gap-2">
@@ -491,14 +647,47 @@ export function AnalysisWorkspace({
             </div>
           </section>
 
-          <section className="surface-card" aria-labelledby="load-heading">
-            <form className="grid gap-3" onSubmit={handleLoad}>
-              <div>
-                <span className="eyebrow">Import</span>
-                <h2 id="load-heading" className="text-xl">
-                  Load PGN or FEN
-                </h2>
-              </div>
+          <section className="surface-card grid gap-3" aria-labelledby="load-heading">
+            <div>
+              <span className="eyebrow">Import</span>
+              <h2 id="load-heading" className="text-xl">
+                Load a game
+              </h2>
+            </div>
+            <div className="flex flex-wrap gap-2" role="tablist" aria-label="Game source">
+              <button
+                type="button"
+                role="tab"
+                id="loader-tab-paste"
+                className="quiet-btn"
+                aria-selected={loaderTab === 'paste'}
+                aria-controls="loader-panel-paste"
+                onClick={() => setLoaderTab('paste')}
+              >
+                <Upload size={15} aria-hidden="true" />
+                <span>Paste PGN / FEN</span>
+              </button>
+              <button
+                type="button"
+                role="tab"
+                id="loader-tab-import"
+                className="quiet-btn"
+                aria-selected={loaderTab === 'import'}
+                aria-controls="loader-panel-import"
+                onClick={() => setLoaderTab('import')}
+              >
+                <CloudDownload size={15} aria-hidden="true" />
+                <span>Import from Chess.com / Lichess</span>
+              </button>
+            </div>
+            <form
+              className="grid gap-3"
+              onSubmit={handleLoad}
+              hidden={loaderTab !== 'paste'}
+              role="tabpanel"
+              id="loader-panel-paste"
+              aria-labelledby="loader-tab-paste"
+            >
               <label className="grid gap-1.5 text-sm">
                 <span className="text-[var(--muted)]">Paste a PGN game or a FEN position</span>
                 <textarea
@@ -531,6 +720,24 @@ export function AnalysisWorkspace({
                 </button>
               </div>
             </form>
+            <div
+              role="tabpanel"
+              id="loader-panel-import"
+              aria-labelledby="loader-tab-import"
+              hidden={loaderTab !== 'import'}
+            >
+              <GameImportPanel adapter={gameImportAdapter} onSelectGame={handleImportGame} />
+              {!inputError && loadedLabel && (
+                <p role="status" className="mt-3 text-sm text-[var(--good)]">
+                  {loadedLabel}
+                </p>
+              )}
+              {inputError && (
+                <p role="alert" className="mt-3 text-sm text-[var(--bad)]">
+                  {inputError}
+                </p>
+              )}
+            </div>
           </section>
         </div>
       </div>

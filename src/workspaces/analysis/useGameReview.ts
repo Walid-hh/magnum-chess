@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import type { GameReviewRecord } from '../../domain';
+import type { GameReviewRecord, GameSource } from '../../domain';
 import { isAbortError, type EngineAdapter } from '../../engine';
 import { runGameReview, type GameReviewProgress } from '../../review';
 import type { StorageRepository } from '../../storage';
@@ -14,11 +14,13 @@ export interface GameReviewController {
   review: GameReviewRecord | null;
   /** Game Reviews saved on this device, newest first. */
   savedReviews: GameReviewRecord[];
-  run: (pgn: string) => Promise<void>;
+  run: (pgn: string, source?: GameSource) => Promise<void>;
   cancel: () => void;
   open: (review: GameReviewRecord) => void;
   openById: (id: string) => Promise<GameReviewRecord | null>;
   close: () => void;
+  /** Persist an updated Game Review (e.g. Retry Drill progress) and show it. */
+  save: (review: GameReviewRecord) => Promise<void>;
 }
 
 /**
@@ -53,7 +55,7 @@ export function useGameReview(
   }, [refreshSaved]);
 
   const run = useCallback(
-    async (pgn: string) => {
+    async (pgn: string, source?: GameSource) => {
       controllerRef.current?.abort();
       const controller = new AbortController();
       controllerRef.current = controller;
@@ -64,6 +66,7 @@ export function useGameReview(
         const record = await runGameReview(pgn, {
           engineFactory,
           storage,
+          ...(source ? { source } : {}),
           signal: controller.signal,
           onProgress: (next) => {
             if (!controller.signal.aborted && mountedRef.current) setProgress(next);
@@ -117,5 +120,27 @@ export function useGameReview(
 
   const close = useCallback(() => setReview(null), []);
 
-  return { status, progress, error, review, savedReviews, run, cancel, open, openById, close };
+  const save = useCallback(
+    async (record: GameReviewRecord) => {
+      await storage.saveGameReview(record);
+      if (!mountedRef.current) return;
+      setReview((current) => (current?.id === record.id ? record : current));
+      await refreshSaved();
+    },
+    [storage, refreshSaved],
+  );
+
+  return {
+    status,
+    progress,
+    error,
+    review,
+    savedReviews,
+    run,
+    cancel,
+    open,
+    openById,
+    close,
+    save,
+  };
 }
