@@ -25,13 +25,25 @@ import {
   type AnalysisState,
 } from '../analysis';
 import { ChessBoard, type BoardMoveEvent, type NavigationDirection } from '../components/board';
-import type { BoardArrow, BoardOrientation, CrossModeHandoff } from '../domain';
+import type {
+  BoardArrow,
+  BoardOrientation,
+  CrossModeHandoff,
+  EvaluatedMove,
+  GameReviewRecord,
+  MoveClassification,
+} from '../domain';
 import { createStockfishEngine, sideToMoveFromFen, type EngineAdapter } from '../engine';
+import { mainLineToPgn } from '../review';
+import { getStorageRepository } from '../storage';
 import { useAppStore } from '../store/useAppStore';
 import { EngineLines } from './analysis/EngineLines';
 import { EvaluationBar } from './analysis/EvaluationBar';
+import { EvaluationGraph } from './analysis/EvaluationGraph';
+import { GameReviewPanel } from './analysis/GameReviewPanel';
 import { MoveTree } from './analysis/MoveTree';
 import { useEngineAnalysis } from './analysis/useEngineAnalysis';
+import { useGameReview } from './analysis/useGameReview';
 
 export const ANALYSIS_MULTI_PV = 3;
 export const ANALYSIS_DEPTH = 22;
@@ -39,6 +51,11 @@ export const ANALYSIS_DEPTH = 22;
 export interface AnalysisWorkspaceProps {
   /** Creates the engine for this workspace; it is disposed on unmount. Defaults to Stockfish WASM. */
   engineFactory?: () => EngineAdapter | null;
+  /**
+   * Creates one engine per Game Review pool worker (2–4 workers, ADR-0002); every worker is
+   * disposed when the review ends, is cancelled, or the workspace unmounts.
+   */
+  reviewEngineFactory?: () => EngineAdapter | null;
 }
 
 /** Placement, side to move and castling rights; ignores en-passant notation differences between tools. */
@@ -68,8 +85,29 @@ function stateFromHandoff(handoff: CrossModeHandoff): {
   return { state: createAnalysisState(fen.value, { SetUp: '1', FEN: fen.value }), error: null };
 }
 
+/**
+ * Pair the reviewed moves with the main-line nodes they belong to. Stops at the first node whose
+ * move differs from the review, so a review never labels a different game.
+ */
+function reviewedNodes(
+  state: AnalysisState,
+  review: GameReviewRecord | null,
+): Map<string, EvaluatedMove> {
+  const result = new Map<string, EvaluatedMove>();
+  if (!review) return result;
+  const line = getMainLine(state.tree).slice(1);
+  for (let i = 0; i < line.length && i < review.moves.length; i++) {
+    const node = line[i];
+    const move = review.moves[i];
+    if (!node || !move || node.move?.uci !== move.uci || node.ply !== move.ply) break;
+    result.set(node.id, move);
+  }
+  return result;
+}
+
 export function AnalysisWorkspace({
   engineFactory = createStockfishEngine,
+  reviewEngineFactory = createStockfishEngine,
 }: AnalysisWorkspaceProps = {}) {
   const preferences = useAppStore((s) => s.preferences);
   const setShowCoordinates = useAppStore((s) => s.setShowCoordinates);
@@ -87,6 +125,9 @@ export function AnalysisWorkspace({
   const [engineEnabled, setEngineEnabled] = useState(true);
   const [showBestMove, setShowBestMove] = useState(true);
   const [engine, setEngine] = useState<EngineAdapter | null>(null);
+  const storage = useMemo(() => getStorageRepository(), []);
+  const gameReview = useGameReview(reviewEngineFactory, storage);
+  const { open: openReview, openById: openReviewById, close: closeReview } = gameReview;
 
   useEffect(() => {
     const created = engineFactory();
@@ -96,8 +137,32 @@ export function AnalysisWorkspace({
     };
   }, [engineFactory]);
 
+  /** Show a saved Game Review: load its game onto the board and label its moves. */
+  const showReview = useCallback(
+    (review: GameReviewRecord) => {
+      const parsed = parseAnalysisInput(review.pgn);
+      if (!parsed.ok) {
+        setInputError(`This saved Game Review has an unreadable PGN: ${parsed.error}`);
+        return;
+      }
+      setAnalysis(parsed.value.state);
+      setInputError(null);
+      setLoadedLabel(`Opened Game Review: ${review.title}`);
+      openReview(review);
+    },
+    [openReview],
+  );
+
   useEffect(() => {
     if (!handoff) return;
+    if (handoff.reviewId) {
+      const reviewId = handoff.reviewId;
+      clearHandoff();
+      void openReviewById(reviewId).then((review) => {
+        if (review) showReview(review);
+      });
+      return;
+    }
     const { state, error } = stateFromHandoff(handoff);
     if (state) {
       setAnalysis(state);
@@ -108,7 +173,7 @@ export function AnalysisWorkspace({
       setOrientation(handoff.orientation);
     }
     clearHandoff();
-  }, [handoff, clearHandoff]);
+  }, [handoff, clearHandoff, openReviewById, showReview]);
 
   const current = getCurrentNode(analysis);
   const fen = current.fen;
@@ -130,6 +195,30 @@ export function AnalysisWorkspace({
     if (!showBestMove || !best) return [];
     return [{ orig: best.slice(0, 2) as Key, dest: best.slice(2, 4) as Key, brush: 'green' }];
   }, [showBestMove, topLine]);
+
+  const reviewed = useMemo(
+    () => reviewedNodes(analysis, gameReview.review),
+    [analysis, gameReview.review],
+  );
+  const classifications = useMemo(() => {
+    const out: Record<string, MoveClassification> = {};
+    for (const [nodeId, move] of reviewed) out[nodeId] = move.classification;
+    return out;
+  }, [reviewed]);
+  const activeReviewedMove = reviewed.get(analysis.currentId) ?? null;
+  const reviewedMoves = useMemo(() => [...reviewed.values()], [reviewed]);
+  const mainLineMoveCount = getMainLine(analysis.tree).length - 1;
+
+  const handleSelectPly = useCallback((ply: number) => {
+    setAnalysis((prev) => {
+      const target = getMainLine(prev.tree).find((node) => node.ply === ply);
+      return target ? goToNode(prev, target.id) : prev;
+    });
+  }, []);
+
+  const handleRunReview = () => {
+    void gameReview.run(mainLineToPgn(analysis.tree));
+  };
 
   const lastMove = useMemo<[Key, Key] | undefined>(
     () => (current.move ? [current.move.from, current.move.to] : undefined),
@@ -167,6 +256,7 @@ export function AnalysisWorkspace({
     const { kind, state } = parsed.value;
     setAnalysis(state);
     setInputError(null);
+    closeReview();
     const { White: white, Black: black } = state.tree.headers;
     setLoadedLabel(
       kind === 'fen'
@@ -181,6 +271,7 @@ export function AnalysisWorkspace({
     setAnalysis(createAnalysisState());
     setInputError(null);
     setLoadedLabel(null);
+    closeReview();
   };
 
   const engineMessage =
@@ -227,9 +318,26 @@ export function AnalysisWorkspace({
             onToggleCoordinates={(next) => void setShowCoordinates(next)}
             onToggleSound={(next) => void setSoundEnabled(next)}
           />
+          {reviewedMoves.length > 0 && (
+            <div className="analysis-graph-row">
+              <EvaluationGraph
+                moves={reviewedMoves}
+                activePly={activeReviewedMove?.ply ?? null}
+                onSelectPly={handleSelectPly}
+              />
+            </div>
+          )}
         </div>
 
         <div className="grid gap-4">
+          <GameReviewPanel
+            controller={gameReview}
+            canRun={mainLineMoveCount > 0}
+            onRun={handleRunReview}
+            onOpenSaved={showReview}
+            activeMove={activeReviewedMove}
+          />
+
           <section className="surface-card grid gap-3" aria-labelledby="engine-heading">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div>
@@ -347,6 +455,7 @@ export function AnalysisWorkspace({
               tree={analysis.tree}
               currentId={analysis.currentId}
               onSelect={(id) => setAnalysis((prev) => goToNode(prev, id))}
+              classifications={classifications}
             />
 
             <div className="border-t border-[var(--line)] pt-3">
