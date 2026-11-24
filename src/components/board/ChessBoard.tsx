@@ -270,6 +270,7 @@ export function ChessBoard({
         role="region"
         aria-label={ariaLabel}
         data-orientation={orientation}
+        data-fen={fen}
         data-coordinates={showCoordinates ? 'on' : 'off'}
       >
         <div ref={containerRef} className="cg-wrap magnum-cg-wrap" />

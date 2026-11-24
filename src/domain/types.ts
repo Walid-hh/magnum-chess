@@ -134,6 +134,8 @@ export interface CrossModeHandoff {
   label?: string;
   /** Saved Game Review to reopen in the Analysis workspace. */
   reviewId?: string;
+  /** With `reviewId`: start a Retry Drill on that Game Review for this side right away. */
+  startRetryDrill?: Side | 'both';
 }
 
 export const STARTING_FEN = 'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1';

@@ -1,8 +1,13 @@
-import { useMemo } from 'react';
-import { History, Play, Square, X } from 'lucide-react';
+import { useMemo, useState } from 'react';
+import { History, Play, Repeat, Square, X } from 'lucide-react';
 import { moveNumberLabel } from '../../analysis';
-import { MOVE_CLASSIFICATIONS, type EvaluatedMove, type GameReviewRecord } from '../../domain';
-import { countClassifications } from '../../review';
+import {
+  MOVE_CLASSIFICATIONS,
+  type EvaluatedMove,
+  type GameReviewRecord,
+  type Side,
+} from '../../domain';
+import { countClassifications, type RetryDrillSide } from '../../review';
 import { ClassificationBadge } from './ClassificationBadge';
 import type { GameReviewController } from './useGameReview';
 
@@ -14,6 +19,60 @@ export interface GameReviewPanelProps {
   onOpenSaved: (review: GameReviewRecord) => void;
   /** Reviewed move leading to the board position, when the board is on a reviewed ply. */
   activeMove: EvaluatedMove | null;
+  /** Sides with Inaccuracies, Mistakes, Misses or Blunders to retry in the shown Game Review. */
+  retrySides: Side[];
+  /** Side to pre-select for the Retry Drill (e.g. the imported player's side). */
+  preferredRetrySide?: Side;
+  onStartRetryDrill: (side: RetryDrillSide) => void;
+}
+
+const SIDE_LABELS: Record<RetryDrillSide, string> = {
+  white: 'White',
+  black: 'Black',
+  both: 'Both sides',
+};
+
+function RetryDrillLauncher({
+  sides,
+  preferred,
+  onStart,
+}: {
+  sides: Side[];
+  preferred?: Side;
+  onStart: (side: RetryDrillSide) => void;
+}) {
+  const options: RetryDrillSide[] = sides.length > 1 ? [...sides, 'both'] : sides;
+  const [chosen, setChosen] = useState<RetryDrillSide | null>(null);
+  const fallback = preferred && sides.includes(preferred) ? preferred : options[0];
+  const side = chosen && options.includes(chosen) ? chosen : fallback;
+  if (!side) {
+    return (
+      <p className="text-sm text-[var(--muted)]">
+        No Inaccuracies, Mistakes, Misses or Blunders to retry — clean game!
+      </p>
+    );
+  }
+  return (
+    <div className="flex flex-wrap items-center gap-2">
+      <div className="flex flex-wrap gap-2" role="group" aria-label="Retry Drill side">
+        {options.map((option) => (
+          <button
+            key={option}
+            type="button"
+            className="quiet-btn"
+            aria-pressed={side === option}
+            onClick={() => setChosen(option)}
+          >
+            {SIDE_LABELS[option]}
+          </button>
+        ))}
+      </div>
+      <button type="button" className="primary-btn" onClick={() => onStart(side)}>
+        <Repeat size={15} aria-hidden="true" />
+        <span>Start Retry Drill</span>
+      </button>
+    </div>
+  );
 }
 
 function formatAccuracy(value: number | undefined): string {
@@ -31,6 +90,9 @@ export function GameReviewPanel({
   onRun,
   onOpenSaved,
   activeMove,
+  retrySides,
+  preferredRetrySide,
+  onStartRetryDrill,
 }: GameReviewPanelProps) {
   const { status, progress, error, review, savedReviews } = controller;
   const running = status === 'running';
@@ -156,6 +218,12 @@ export function GameReviewPanel({
               ))}
             </tbody>
           </table>
+          <RetryDrillLauncher
+            key={review.id}
+            sides={retrySides}
+            preferred={preferredRetrySide}
+            onStart={onStartRetryDrill}
+          />
           {activeMove && (
             <p className="review-active-move" role="status">
               <ClassificationBadge classification={activeMove.classification} />
