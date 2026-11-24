@@ -67,9 +67,15 @@ export function BotsWorkspace({
   useEffect(() => {
     // Handoffs this workspace sends (to Analysis) are not for it.
     if (!handoff || handoff.sourceWorkspace === 'bots') return;
-    setSparring(handoff);
-    setSelectedBotId(DEFAULT_BOT_ID);
-    setSide(handoff.orientation ?? sideToMove(handoff.fen));
+    const botId = handoff.botId && getBotProfile(handoff.botId) ? handoff.botId : DEFAULT_BOT_ID;
+    setSelectedBotId(botId);
+    // A Training Hub quick launch only picks the Bot; anything else hands off a position to spar from.
+    if (handoff.sourceWorkspace === 'training-hub') {
+      setSparring(null);
+    } else {
+      setSparring(handoff);
+      setSide(handoff.orientation ?? sideToMove(handoff.fen));
+    }
     game.leave();
     clearHandoff();
     // eslint-disable-next-line react-hooks/exhaustive-deps

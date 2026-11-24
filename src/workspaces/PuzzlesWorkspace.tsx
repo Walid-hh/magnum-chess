@@ -1,4 +1,4 @@
-import { useMemo } from 'react';
+import { useEffect, useMemo } from 'react';
 import { ArrowRight, Lightbulb, RotateCcw, Search, SkipForward } from 'lucide-react';
 import { ChessBoard, type BoardMoveEvent } from '../components/board';
 import { SKILL_LEVELS, type SkillLevel } from '../domain';
@@ -48,8 +48,21 @@ export function PuzzlesWorkspace() {
   const setWorkspace = useAppStore((s) => s.setWorkspace);
   const setShowCoordinates = useAppStore((s) => s.setShowCoordinates);
   const setSoundEnabled = useAppStore((s) => s.setSoundEnabled);
+  const handoff = useAppStore((s) => s.handoff);
+  const clearHandoff = useAppStore((s) => s.clearHandoff);
   const trainer = usePuzzleTrainer();
-  const { session, filter, stats } = trainer;
+  const { session, filter, stats, setFilter } = trainer;
+
+  useEffect(() => {
+    // Handoffs this workspace sends (to Analysis) are not for it.
+    if (!handoff || handoff.sourceWorkspace === 'puzzles') return;
+    if (!handoff.puzzlePack && !handoff.puzzleTheme) return;
+    const theme = (PUZZLE_THEMES as readonly string[]).includes(handoff.puzzleTheme ?? '')
+      ? (handoff.puzzleTheme as PuzzleTheme)
+      : 'all';
+    setFilter({ ...MIXED_FILTER, pack: handoff.puzzlePack ?? 'mixed', theme });
+    clearHandoff();
+  }, [handoff, clearHandoff, setFilter]);
 
   const hint = useMemo(() => (session ? getPuzzleHint(session) : null), [session]);
   const shapes = useMemo(
