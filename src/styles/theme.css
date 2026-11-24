@@ -164,7 +164,6 @@ textarea:focus-visible {
   text-align: left;
   cursor: pointer;
   white-space: nowrap;
-  transition: background-color 120ms ease, color 120ms ease, border-color 120ms ease;
 }
 
 .magnum-nav-btn:hover,

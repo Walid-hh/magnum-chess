@@ -9,6 +9,12 @@ test('boots SPA, switches workspaces, persists light theme across reload, and re
   await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
   await expect(page.getByRole('heading', { level: 1, name: 'Training Hub' })).toBeVisible();
 
+  await expect(page.getByRole('region', { name: 'Opening Courses' })).toContainText(
+    '16 Opening Courses',
+  );
+  await expect(page.getByText(/^No Puzzles attempted yet/)).toBeVisible();
+  await expect(page.getByText(/^No Game Reviews yet/)).toBeVisible();
+
   // Switch theme to light and verify persistence across reload
   await page.getByRole('button', { name: /switch to light theme/i }).click();
   await expect(page.locator('html')).toHaveAttribute('data-theme', 'light');
