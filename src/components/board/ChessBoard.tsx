@@ -1,0 +1,326 @@
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Chessground } from 'chessground';
+import type { Api } from 'chessground/api';
+import type { Config } from 'chessground/config';
+import type { DrawShape } from 'chessground/draw';
+import type { Key } from 'chessground/types';
+import { FlipVertical2, Hash, Volume2, VolumeX } from 'lucide-react';
+import type {
+  BoardArrow,
+  BoardOrientation,
+  BoardSquareHighlight,
+  PromotionPiece,
+  Side,
+} from '../../domain';
+import { playChessSound } from '../../lib/sound';
+import {
+  applyBoardMove,
+  computeLegalDests,
+  getTurnColor,
+  isKingInCheck,
+  isPromotionMove,
+  keyToNavigationDirection,
+  type BoardMoveEvent,
+  type NavigationDirection,
+} from './boardLogic';
+import { PromotionPicker } from './PromotionPicker';
+
+export interface ChessBoardProps {
+  fen: string;
+  orientation?: BoardOrientation;
+  interactive?: boolean;
+  allowedColor?: Side | 'both' | 'none';
+  lastMove?: [Key, Key];
+  arrows?: BoardArrow[];
+  highlights?: BoardSquareHighlight[];
+  showCoordinates?: boolean;
+  soundEnabled?: boolean;
+  enableKeyboardNavigation?: boolean;
+  showControls?: boolean;
+  ariaLabel?: string;
+  onMove?: (move: BoardMoveEvent) => void;
+  onNavigate?: (direction: NavigationDirection) => void;
+  onOrientationChange?: (orientation: BoardOrientation) => void;
+  onToggleCoordinates?: (next: boolean) => void;
+  onToggleSound?: (next: boolean) => void;
+}
+
+interface PendingPromotion {
+  from: Key;
+  to: Key;
+  color: Side;
+}
+
+function isEditableElement(target: EventTarget | null): boolean {
+  if (!(target instanceof HTMLElement)) {
+    return false;
+  }
+  const tag = target.tagName;
+  return (
+    tag === 'INPUT' ||
+    tag === 'TEXTAREA' ||
+    tag === 'SELECT' ||
+    target.isContentEditable
+  );
+}
+
+export function ChessBoard({
+  fen,
+  orientation = 'white',
+  interactive = true,
+  allowedColor = 'both',
+  lastMove,
+  arrows = [],
+  highlights = [],
+  showCoordinates = true,
+  soundEnabled = true,
+  enableKeyboardNavigation = false,
+  showControls = false,
+  ariaLabel = 'Interactive chess board',
+  onMove,
+  onNavigate,
+  onOrientationChange,
+  onToggleCoordinates,
+  onToggleSound,
+}: ChessBoardProps) {
+  const containerRef = useRef<HTMLDivElement | null>(null);
+  const apiRef = useRef<Api | null>(null);
+  const [pendingPromotion, setPendingPromotion] = useState<PendingPromotion | null>(null);
+
+  const fenRef = useRef(fen);
+  fenRef.current = fen;
+  const soundRef = useRef(soundEnabled);
+  soundRef.current = soundEnabled;
+  const onMoveRef = useRef(onMove);
+  onMoveRef.current = onMove;
+
+  const turnColor = useMemo(() => getTurnColor(fen), [fen]);
+  const inCheck = useMemo(() => isKingInCheck(fen), [fen]);
+  const dests = useMemo(
+    () => (interactive ? computeLegalDests(fen) : new Map<Key, Key[]>()),
+    [fen, interactive],
+  );
+
+  const autoShapes = useMemo<DrawShape[]>(() => {
+    const shapes: DrawShape[] = [];
+    for (const arrow of arrows) {
+      shapes.push({
+        orig: arrow.orig,
+        dest: arrow.dest,
+        brush: arrow.brush ?? 'yellow',
+      });
+    }
+    for (const hl of highlights) {
+      shapes.push({
+        orig: hl.square,
+        brush: hl.brush ?? 'yellow',
+      });
+    }
+    return shapes;
+  }, [arrows, highlights]);
+
+  const emitMove = useCallback((from: Key, to: Key, promotion?: PromotionPiece) => {
+    const result = applyBoardMove(fenRef.current, from, to, promotion);
+    if (!result) {
+      apiRef.current?.set({ fen: fenRef.current });
+      return;
+    }
+
+    const soundKind = result.isCheck
+      ? 'check'
+      : result.isPromotion
+        ? 'promote'
+        : result.isCastle
+          ? 'castle'
+          : result.isCapture
+            ? 'capture'
+            : 'move';
+    playChessSound(soundKind, soundRef.current);
+    onMoveRef.current?.(result);
+  }, []);
+
+  const handleAfterMove = useCallback(
+    (orig: Key, dest: Key) => {
+      if (isPromotionMove(fenRef.current, orig, dest)) {
+        setPendingPromotion({
+          from: orig,
+          to: dest,
+          color: getTurnColor(fenRef.current),
+        });
+        return;
+      }
+      emitMove(orig, dest);
+    },
+    [emitMove],
+  );
+
+  const handlePromotionSelect = useCallback(
+    (piece: PromotionPiece) => {
+      if (!pendingPromotion) {
+        return;
+      }
+      const { from, to } = pendingPromotion;
+      setPendingPromotion(null);
+      emitMove(from, to, piece);
+    },
+    [emitMove, pendingPromotion],
+  );
+
+  const handlePromotionCancel = useCallback(() => {
+    setPendingPromotion(null);
+    apiRef.current?.set({
+      fen: fenRef.current,
+      movable: {
+        dests: computeLegalDests(fenRef.current),
+      },
+    });
+  }, []);
+
+  const buildConfig = useCallback((): Config => {
+    const movableColor = !interactive || allowedColor === 'none' ? undefined : allowedColor;
+    return {
+      fen,
+      orientation,
+      turnColor,
+      check: inCheck,
+      lastMove,
+      coordinates: showCoordinates,
+      animation: {
+        enabled: true,
+        duration: 180,
+      },
+      draggable: {
+        enabled: interactive,
+        showGhost: true,
+      },
+      selectable: {
+        enabled: interactive,
+      },
+      movable: {
+        free: false,
+        color: movableColor,
+        dests,
+        showDests: true,
+        events: {
+          after: handleAfterMove,
+        },
+      },
+      drawable: {
+        enabled: true,
+        visible: true,
+        autoShapes,
+      },
+    };
+  }, [
+    allowedColor,
+    autoShapes,
+    dests,
+    fen,
+    handleAfterMove,
+    inCheck,
+    interactive,
+    lastMove,
+    orientation,
+    showCoordinates,
+    turnColor,
+  ]);
+
+  useEffect(() => {
+    const el = containerRef.current;
+    if (!el) {
+      return;
+    }
+    const api = Chessground(el, buildConfig());
+    apiRef.current = api;
+    return () => {
+      api.destroy();
+      apiRef.current = null;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  useEffect(() => {
+    apiRef.current?.set(buildConfig());
+  }, [buildConfig]);
+
+  useEffect(() => {
+    if (!enableKeyboardNavigation || !onNavigate) {
+      return;
+    }
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (isEditableElement(event.target) || event.metaKey || event.ctrlKey || event.altKey) {
+        return;
+      }
+      const direction = keyToNavigationDirection(event.key);
+      if (direction) {
+        event.preventDefault();
+        onNavigate(direction);
+      }
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [enableKeyboardNavigation, onNavigate]);
+
+  const nextOrientation: BoardOrientation = orientation === 'white' ? 'black' : 'white';
+
+  return (
+    <div className="chess-board-shell">
+      <div
+        className="chess-board-stage"
+        role="region"
+        aria-label={ariaLabel}
+        data-orientation={orientation}
+        data-coordinates={showCoordinates ? 'on' : 'off'}
+      >
+        <div ref={containerRef} className="cg-wrap magnum-cg-wrap" />
+        {pendingPromotion && (
+          <PromotionPicker
+            color={pendingPromotion.color}
+            square={pendingPromotion.to}
+            orientation={orientation}
+            onSelect={handlePromotionSelect}
+            onCancel={handlePromotionCancel}
+          />
+        )}
+      </div>
+
+      {showControls && (
+        <div className="board-toolbar" role="toolbar" aria-label="Board controls">
+          <button
+            type="button"
+            className="quiet-btn"
+            aria-label="Flip board"
+            onClick={() => onOrientationChange?.(nextOrientation)}
+          >
+            <FlipVertical2 size={15} aria-hidden="true" />
+            <span>Flip</span>
+          </button>
+          <button
+            type="button"
+            className="quiet-btn"
+            aria-label={showCoordinates ? 'Hide coordinates' : 'Show coordinates'}
+            aria-pressed={showCoordinates}
+            onClick={() => onToggleCoordinates?.(!showCoordinates)}
+          >
+            <Hash size={15} aria-hidden="true" />
+            <span>Coords</span>
+          </button>
+          <button
+            type="button"
+            className="quiet-btn"
+            aria-label={soundEnabled ? 'Mute sound effects' : 'Enable sound effects'}
+            aria-pressed={soundEnabled}
+            onClick={() => onToggleSound?.(!soundEnabled)}
+          >
+            {soundEnabled ? (
+              <Volume2 size={15} aria-hidden="true" />
+            ) : (
+              <VolumeX size={15} aria-hidden="true" />
+            )}
+            <span>Sound</span>
+          </button>
+        </div>
+      )}
+    </div>
+  );
+}

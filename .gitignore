@@ -1,2 +1,12 @@
 # Local verification & feature proof artifacts
 proof/
+
+# Dependencies & build output
+node_modules/
+dist/
+*.tsbuildinfo
+
+# Test & Playwright artifacts
+coverage/
+playwright-report/
+test-results/
