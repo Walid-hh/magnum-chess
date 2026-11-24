@@ -22,7 +22,8 @@ const STOCKFISH_FILES = [
 function stockfishAssets(): Plugin {
   return {
     name: 'magnum-stockfish-assets',
-    buildStart() {
+    // Vite must see the public directory when it resolves its config on a clean checkout.
+    config() {
       const sourceDir = path.join(rootDir, 'node_modules', 'stockfish');
       const targetDir = path.join(rootDir, 'public', 'stockfish');
       fs.mkdirSync(targetDir, { recursive: true });
