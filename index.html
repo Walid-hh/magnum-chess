@@ -1,0 +1,27 @@
+<!doctype html>
+<html lang="en" data-theme="dark">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Magnum-Chess</title>
+    <script>
+      (function () {
+        try {
+          var raw = localStorage.getItem('magnum-chess:preferences:v1');
+          if (raw) {
+            var parsed = JSON.parse(raw);
+            if (parsed && (parsed.theme === 'light' || parsed.theme === 'dark')) {
+              document.documentElement.dataset.theme = parsed.theme;
+            }
+          }
+        } catch (e) {
+          // Ignore storage read errors in restricted environments
+        }
+      })();
+    </script>
+  </head>
+  <body>
+    <div id="root"></div>
+    <script type="module" src="/src/main.tsx"></script>
+  </body>
+</html>

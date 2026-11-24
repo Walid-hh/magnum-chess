@@ -1,0 +1,445 @@
+/* Analysis workspace: Evaluation Bar, engine lines, move tree, loader */
+
+.analysis-board-row {
+  container-type: inline-size;
+  display: grid;
+  grid-template-columns: 26px minmax(0, 1fr);
+  gap: 10px;
+  align-items: start;
+  width: 100%;
+  max-width: 600px;
+}
+
+.eval-bar {
+  position: relative;
+  /* Match the square board stage: row width minus bar and gap, capped like .chess-board-shell. */
+  height: min(560px, calc(100cqw - 36px));
+  border-radius: 6px;
+  overflow: hidden;
+  background: #34302a;
+  border: 1px solid #695846;
+}
+
+.eval-bar-fill {
+  position: absolute;
+  left: 0;
+  bottom: 0;
+  width: 100%;
+  background: #f4e5cc;
+  transition: height 320ms ease;
+}
+
+.eval-bar[data-orientation='black'] .eval-bar-fill {
+  bottom: auto;
+  top: 0;
+}
+
+.eval-bar-label {
+  position: absolute;
+  left: 50%;
+  transform: translateX(-50%);
+  font-size: 9px;
+  font-weight: 800;
+  white-space: nowrap;
+  letter-spacing: -0.02em;
+}
+
+/* Label sits on the leading side's colour, at that side's end of the bar. */
+.eval-bar[data-orientation='white'] .eval-bar-label[data-side='white'],
+.eval-bar[data-orientation='black'] .eval-bar-label[data-side='black'] {
+  bottom: 5px;
+}
+
+.eval-bar[data-orientation='white'] .eval-bar-label[data-side='black'],
+.eval-bar[data-orientation='black'] .eval-bar-label[data-side='white'] {
+  top: 5px;
+}
+
+.eval-bar-label[data-side='white'] {
+  color: #2d251c;
+}
+
+.eval-bar-label[data-side='black'] {
+  color: #f4e5cc;
+}
+
+.engine-lines {
+  display: grid;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.engine-line {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  width: 100%;
+  padding: 7px 10px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--raised);
+  text-align: left;
+  cursor: pointer;
+}
+
+.engine-line:hover:not(:disabled) {
+  border-color: var(--gold);
+}
+
+.engine-line:disabled {
+  cursor: default;
+}
+
+.engine-line-score {
+  flex: none;
+  min-width: 52px;
+  padding: 1px 6px;
+  border-radius: 5px;
+  font-size: 12px;
+  font-weight: 800;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+}
+
+.engine-line-score[data-positive='true'] {
+  background: #f4e5cc;
+  color: #2d251c;
+}
+
+.engine-line-score[data-positive='false'] {
+  background: #2a2723;
+  color: #f4e5cc;
+}
+
+.engine-line-pv {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 13px;
+  color: var(--muted);
+}
+
+.move-tree {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 2px 4px;
+  max-height: 320px;
+  overflow-y: auto;
+  padding: 4px 0;
+}
+
+.move-tree-item {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 4px;
+}
+
+.move-tree-move {
+  display: inline-flex;
+  gap: 3px;
+  padding: 2px 6px;
+  border: 1px solid transparent;
+  border-radius: 5px;
+  background: none;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.move-tree-move[data-variation='true'] {
+  font-weight: 400;
+  color: var(--muted);
+}
+
+.move-tree-move:hover {
+  background: var(--raised);
+}
+
+.move-tree-move[aria-current='step'] {
+  border-color: var(--gold);
+  background: var(--raised);
+  color: var(--gold);
+}
+
+.move-tree-number {
+  color: var(--muted);
+  font-weight: 400;
+}
+
+.move-tree-comment {
+  font-size: 12px;
+  font-style: italic;
+  color: var(--muted);
+}
+
+.move-tree-variation {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 2px 4px;
+  flex-basis: 100%;
+  margin-left: 12px;
+  padding-left: 8px;
+  border-left: 2px solid var(--line);
+}
+
+.analysis-input {
+  width: 100%;
+  resize: vertical;
+  padding: 8px 10px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--raised);
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 12px;
+}
+
+.analysis-input[aria-invalid='true'] {
+  border-color: var(--bad);
+}
+
+/* Game Review: Move Classification badges, summary, evaluation graph */
+
+:root {
+  --cls-book: #b08d62;
+  --cls-brilliant: #36b5c4;
+  --cls-best: #7fba5a;
+  --cls-good: #93a87e;
+  --cls-inaccuracy: #e2bf45;
+  --cls-mistake: #e68a3c;
+  --cls-miss: #d86f8c;
+  --cls-blunder: #dc4f3c;
+}
+
+.classification-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  vertical-align: middle;
+  font-size: 11px;
+  font-weight: 700;
+  line-height: 1;
+}
+
+.classification-badge-symbol {
+  display: inline-grid;
+  place-items: center;
+  min-width: 18px;
+  height: 18px;
+  padding: 0 3px;
+  border-radius: 999px;
+  color: #17140f;
+  background: var(--cls-color, var(--muted));
+  font-size: 10px;
+  letter-spacing: -0.04em;
+}
+
+.classification-badge-label {
+  color: var(--ink);
+  font-weight: 600;
+}
+
+[data-classification='Book'] {
+  --cls-color: var(--cls-book);
+}
+[data-classification='Brilliant'] {
+  --cls-color: var(--cls-brilliant);
+}
+[data-classification='Best'] {
+  --cls-color: var(--cls-best);
+}
+[data-classification='Good'] {
+  --cls-color: var(--cls-good);
+}
+[data-classification='Inaccuracy'] {
+  --cls-color: var(--cls-inaccuracy);
+}
+[data-classification='Mistake'] {
+  --cls-color: var(--cls-mistake);
+}
+[data-classification='Miss'] {
+  --cls-color: var(--cls-miss);
+}
+[data-classification='Blunder'] {
+  --cls-color: var(--cls-blunder);
+}
+
+.move-tree-item .classification-badge {
+  margin-left: -2px;
+  margin-right: 4px;
+}
+
+.review-progress {
+  width: 100%;
+  height: 8px;
+  accent-color: var(--gold);
+}
+
+.review-accuracy-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.review-accuracy {
+  display: grid;
+  gap: 2px;
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--raised);
+}
+
+.review-accuracy[data-side='white'] {
+  border-top: 3px solid #f4e5cc;
+}
+
+.review-accuracy[data-side='black'] {
+  border-top: 3px solid #4a4438;
+}
+
+.review-accuracy-value {
+  font-family: var(--font-serif, serif);
+  font-size: 1.75rem;
+  color: var(--gold);
+}
+
+.review-counts {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.85rem;
+}
+
+.review-counts th,
+.review-counts td {
+  padding: 4px 6px;
+  border-bottom: 1px solid var(--line);
+  text-align: center;
+}
+
+.review-counts thead th {
+  font-size: 0.7rem;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: var(--muted);
+  font-weight: 600;
+}
+
+.review-counts tbody th {
+  text-align: left;
+  font-weight: 400;
+}
+
+.review-counts td {
+  font-variant-numeric: tabular-nums;
+  width: 22%;
+}
+
+.review-active-move {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 10px;
+  border-radius: 8px;
+  background: var(--raised);
+  font-size: 0.9rem;
+}
+
+.review-saved summary {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  cursor: pointer;
+  font-size: 0.85rem;
+  color: var(--muted);
+}
+
+.review-saved-list {
+  display: grid;
+  gap: 6px;
+  margin: 8px 0 0;
+  padding: 0;
+  list-style: none;
+  max-height: 260px;
+  overflow-y: auto;
+}
+
+.review-saved-item {
+  display: grid;
+  gap: 2px;
+  width: 100%;
+  padding: 7px 10px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: transparent;
+  color: var(--ink);
+  text-align: left;
+  cursor: pointer;
+}
+
+.review-saved-item:hover,
+.review-saved-item[aria-current='true'] {
+  border-color: var(--gold);
+}
+
+.analysis-graph-row {
+  grid-column: 1 / -1;
+}
+
+.eval-graph {
+  margin: 0;
+}
+
+.eval-graph svg {
+  display: block;
+  width: 100%;
+  height: 120px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  overflow: hidden;
+}
+
+.eval-graph-bg {
+  fill: #34302a;
+}
+
+.eval-graph-area {
+  fill: #f4e5cc;
+}
+
+.eval-graph-mid {
+  stroke: #8f8577;
+  stroke-width: 0.5;
+  stroke-dasharray: 4 4;
+}
+
+.eval-graph-line {
+  stroke: var(--gold);
+  stroke-width: 1.5;
+}
+
+.eval-graph-active {
+  stroke: var(--gold);
+  stroke-width: 2;
+}
+
+.eval-graph-mark {
+  fill: var(--cls-color);
+  stroke: #17140f;
+  stroke-width: 1;
+}
+
+.eval-graph-hit {
+  fill: transparent;
+  cursor: pointer;
+}
+
+.eval-graph-hit:hover,
+.eval-graph-hit:focus-visible {
+  fill: rgb(230 189 123 / 0.18);
+  outline: none;
+}

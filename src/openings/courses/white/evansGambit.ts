@@ -1,0 +1,181 @@
+import { modelGameMoves, step } from '../../authoring';
+import type { OpeningCourse } from '../../types';
+
+const start = [
+  step('e4', 'Claims the centre.', 'e2e4'),
+  step('e5', 'Black answers symmetrically.', 'e7e5'),
+  step('Nf3', 'Develops with an attack on e5.', 'g1f3 f3e5:r'),
+  step('Nc6', 'Defends e5.', 'b8c6'),
+  step('Bc4', 'Italian bishop aiming at f7.', 'f1c4 c4f7:r'),
+  step('Bc5', 'Black mirrors with the bishop.', 'f8c5'),
+  step(
+    'b4',
+    'The Evans Gambit: offers a pawn to deflect the bishop and gain time for c3 and d4.',
+    'b2b4 b4c5:r',
+    'b4',
+  ),
+];
+
+export const evansGambit: OpeningCourse = {
+  id: 'evans-gambit',
+  name: 'Evans Gambit',
+  side: 'white',
+  skillLevel: 'Intermediate',
+  eco: 'C51–C52',
+  tagline: 'Sacrifice the b-pawn to build c3–d4 with tempo and launch a fast attack.',
+  plan: {
+    summary:
+      'White gives up the b4 pawn so that c3 arrives with tempo on Black’s bishop, followed by d4 and quick castling. White uses the open lines, the a3–f8 diagonal for the c1 bishop and pressure on f7 to attack before Black can untangle.',
+    strategicGoals: [
+      'Play c3 and d4 with gain of time against the c5/b4 bishop.',
+      'Castle quickly and open the centre while Black’s king is still on e8.',
+      'Use Ba3 to stop Black castling short and Qb3 to hit f7 and b7.',
+      'Return the pawn when it buys a lasting initiative or a better endgame.',
+    ],
+    pawnStructure:
+      'White is often a pawn down with a broad c3–d4–e4 centre or open c/d files. Black’s extra pawn is usually on the queenside, which matters only if White’s attack fizzles.',
+    keyIdeas: [
+      '…Ba5 is the main retreat, keeping the bishop out of the way of c3 and d4.',
+      'Ba3 pins Black to the centre by covering f8.',
+      'Qb3 creates a battery with Bc4 against f7.',
+      'In the Lasker Defence (…d6 and …Bb6) White often heads for a slightly better queenless middlegame.',
+    ],
+  },
+  lines: [
+    {
+      id: 'accepted-ba5-nge7',
+      name: 'Accepted: 5…Ba5 7…Nge7',
+      summary: 'The main line where Black gives back material to finish development.',
+      moves: [
+        ...start,
+        step('Bxb4', 'Black accepts the gambit.', 'c5b4'),
+        step('c3', 'Gains time on the bishop and prepares d4.', 'c2c3 c3b4:r', 'd4'),
+        step(
+          'Ba5',
+          'The bishop retreats but keeps pinning the c3 pawn to the e1 king.',
+          'b4a5 a5e1:r',
+        ),
+        step('d4', 'Opens the centre while Black is undeveloped.', 'd2d4 d4e5:r'),
+        step('exd4', 'Black takes a second pawn.', 'e5d4'),
+        step('O-O', 'White castles first: development before material.', 'e1g1'),
+        step(
+          'Nge7',
+          'Black covers d5 and prepares …d5 to return material and catch up.',
+          'g8e7 e7d5',
+        ),
+        step('cxd4', 'Recaptures; White has the ideal centre.', 'c3d4', 'd4 e4'),
+        step('d5', 'Black returns a pawn to blunt the c4 bishop.', 'd7d5 d5c4:r'),
+        step('exd5', 'White takes back.', 'e4d5'),
+        step('Nxd5', 'Black centralises the knight.', 'e7d5'),
+        step(
+          'Ba3',
+          'The key Evans idea: the bishop prevents Black from castling short.',
+          'c1a3 a3f8:r',
+          'f8:r e8',
+        ),
+      ],
+    },
+    {
+      id: 'lasker-defence',
+      name: 'Lasker Defence: 6…d6 7…Bb6',
+      summary: 'Black gives back the pawn for a solid position; White aims for a lasting edge.',
+      moves: [
+        ...start,
+        step('Bxb4', 'Black accepts the pawn.', 'c5b4'),
+        step('c3', 'Gains a tempo on the bishop.', 'c2c3'),
+        step('Ba5', 'The most popular retreat.', 'b4a5'),
+        step('d4', 'Strikes in the centre.', 'd2d4'),
+        step('d6', 'Black holds e5 instead of capturing.', 'd7d6', 'e5'),
+        step('O-O', 'White castles and keeps the tension.', 'e1g1'),
+        step(
+          'Bb6',
+          'The bishop eyes d4 from b6 and steps out of a later Qa4 or Qb3 pin.',
+          'a5b6 b6d4:r',
+        ),
+        step('dxe5', 'White releases the tension and opens the d-file.', 'd4e5'),
+        step('dxe5', 'Black recaptures; the queens face off.', 'd6e5'),
+        step('Qxd8+', 'Trades queens with check.', 'd1d8'),
+        step('Nxd8', 'Black recaptures with the knight.', 'c6d8'),
+        step(
+          'Nxe5',
+          'White regains the pawn. Material is level but White is more active.',
+          'f3e5',
+          'e5 f7:r',
+        ),
+      ],
+    },
+    {
+      id: 'accepted-bc5-d6',
+      name: 'Accepted: 5…Bc5 and the normal position',
+      summary: 'Black keeps the bishop on the a7–g1 diagonal; White builds a perfect centre.',
+      moves: [
+        ...start,
+        step('Bxb4', 'Black accepts.', 'c5b4'),
+        step('c3', 'Gaining time.', 'c2c3'),
+        step('Bc5', 'Black returns the bishop to c5, but d4 will hit it again.', 'b4c5'),
+        step('d4', 'Opens the centre with tempo.', 'd2d4 d4c5:r'),
+        step('exd4', 'Black captures.', 'e5d4'),
+        step('O-O', 'White castles first.', 'e1g1'),
+        step('d6', 'Black supports the bishop and opens the c8 bishop.', 'd7d6'),
+        step('cxd4', 'White builds the classical centre.', 'c3d4', 'd4 e4'),
+        step('Bb6', 'The bishop retreats before d5 or Qa4 ideas.', 'c5b6'),
+        step(
+          'Nc3',
+          'Develops and supports e4–e5 and d5 breaks. White has full compensation for the pawn.',
+          'b1c3 d4d5:b e4e5:b',
+        ),
+      ],
+    },
+    {
+      id: 'declined-bb6',
+      name: 'Declined: 4…Bb6',
+      summary: 'Black refuses the pawn; White gains queenside space instead.',
+      moves: [
+        ...start,
+        step(
+          'Bb6',
+          'Black declines the gambit and keeps the bishop on the a7–g1 diagonal.',
+          'c5b6',
+        ),
+        step('a4', 'Threatens a5 to trap or chase the bishop.', 'a2a4 a4a5', 'b6:r'),
+        step('a6', 'Gives the bishop a retreat square on a7.', 'a7a6', 'a7'),
+        step('Nc3', 'Develops and eyes d5.', 'b1c3 c3d5'),
+        step('Nf6', 'Black develops.', 'g8f6'),
+        step('Nd5', 'Jumps into d5, challenging the f6 knight.', 'c3d5', 'd5'),
+        step('Nxd5', 'Black trades knights.', 'f6d5'),
+        step('exd5', 'Recaptures, now hitting the c6 knight.', 'e4d5 d5c6:r'),
+        step('Nd4', 'The knight goes to the centre.', 'c6d4'),
+        step('a5', 'Gains more space with tempo.', 'a4a5 a5b6:r'),
+        step('Ba7', 'The bishop retreats.', 'b6a7'),
+        step(
+          'd6',
+          'A pawn wedge that cramps Black’s queenside development.',
+          'd5d6 d6c7:r',
+          'd6 c7:r',
+        ),
+      ],
+    },
+  ],
+  modelGame: {
+    title: 'The Evergreen Game',
+    white: 'Adolf Anderssen',
+    black: 'Jean Dufresne',
+    year: 1852,
+    event: 'Casual game, Berlin',
+    result: '1-0',
+    summary:
+      'The most famous Evans Gambit ever played. Anderssen uses the gambit’s lead in development and the open e-file to finish with a cascade of sacrifices and mate.',
+    moves: modelGameMoves(
+      '1.e4 e5 2.Nf3 Nc6 3.Bc4 Bc5 4.b4 Bxb4 5.c3 Ba5 6.d4 exd4 7.O-O d3 8.Qb3 Qf6 9.e5 Qg6 10.Re1 Nge7 11.Ba3 b5 12.Qxb5 Rb8 13.Qa4 Bb6 14.Nbd2 Bb7 15.Ne4 Qf5 16.Bxd3 Qh5 17.Nf6+ gxf6 18.exf6 Rg8 19.Rad1 Qxf3 20.Rxe7+ Nxe7 21.Qxd7+ Kxd7 22.Bf5+ Ke8 23.Bd7+ Kf8 24.Bxe7#',
+      {
+        '4.': ['The Evans Gambit.', 'b2b4'],
+        '8.': ['Qb3 forms the battery against f7.', 'b3f7:r', 'f7:r'],
+        '11.': ['Ba3: the trademark Evans bishop, keeping Black’s king in the centre.', 'a3e7:r'],
+        '17.': ['Nf6+! opening the e-file and the g-file.', 'e4f6'],
+        '19.': ['Rad1!! — the quiet move that ignores the threat to the queen.', 'a1d1', 'd7:r'],
+        '21.': ['Qxd7+!! the queen sacrifice.', 'a4d7:r'],
+        '24.': ['A double-bishop mate.', 'a3e7', 'f8:r'],
+      },
+    ),
+  },
+};
