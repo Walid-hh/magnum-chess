@@ -1,0 +1,98 @@
+import {
+  DEFAULT_PUZZLE_STATS,
+  DEFAULT_USER_PREFERENCES,
+  type GameReviewRecord,
+  type OpeningProgress,
+  type PuzzleAttemptOutcome,
+  type PuzzleStats,
+  type UserPreferences,
+} from '../domain';
+import { applyPuzzleAttempt, normalizePreferences, normalizePuzzleStats } from './normalize';
+import type { StorageRepository } from './StorageRepository';
+
+function clone<T>(value: T): T {
+  return structuredClone(value);
+}
+
+export interface MemoryStorageInitialState {
+  preferences?: Partial<UserPreferences>;
+  gameReviews?: GameReviewRecord[];
+  openingProgress?: OpeningProgress[];
+  puzzleStats?: Partial<PuzzleStats>;
+}
+
+export function createMemoryStorage(initial: MemoryStorageInitialState = {}): StorageRepository {
+  let preferences: UserPreferences = normalizePreferences({
+    ...DEFAULT_USER_PREFERENCES,
+    ...initial.preferences,
+  });
+
+  const gameReviews = new Map<string, GameReviewRecord>(
+    (initial.gameReviews ?? []).map((record) => [record.id, clone(record)]),
+  );
+
+  const openingProgress = new Map<string, OpeningProgress>(
+    (initial.openingProgress ?? []).map((item) => [item.courseId, clone(item)]),
+  );
+
+  let puzzleStats: PuzzleStats = normalizePuzzleStats({
+    ...DEFAULT_PUZZLE_STATS,
+    ...initial.puzzleStats,
+  });
+
+  return {
+    async getPreferences() {
+      return clone(preferences);
+    },
+
+    async savePreferences(patch) {
+      preferences = normalizePreferences({ ...preferences, ...patch });
+      return clone(preferences);
+    },
+
+    async listGameReviews() {
+      return [...gameReviews.values()]
+        .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))
+        .map(clone);
+    },
+
+    async getGameReview(id) {
+      const found = gameReviews.get(id);
+      return found ? clone(found) : null;
+    },
+
+    async saveGameReview(record) {
+      gameReviews.set(record.id, clone(record));
+    },
+
+    async deleteGameReview(id) {
+      gameReviews.delete(id);
+    },
+
+    async listOpeningProgress() {
+      return [...openingProgress.values()].map(clone);
+    },
+
+    async getOpeningProgress(courseId) {
+      const found = openingProgress.get(courseId);
+      return found ? clone(found) : null;
+    },
+
+    async saveOpeningProgress(progress) {
+      openingProgress.set(progress.courseId, clone(progress));
+    },
+
+    async getPuzzleStats() {
+      return clone(puzzleStats);
+    },
+
+    async recordPuzzleAttempt(outcome: PuzzleAttemptOutcome) {
+      puzzleStats = applyPuzzleAttempt(puzzleStats, outcome);
+      return clone(puzzleStats);
+    },
+
+    async savePuzzleStats(stats) {
+      puzzleStats = normalizePuzzleStats(clone(stats));
+    },
+  };
+}
