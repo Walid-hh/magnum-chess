@@ -72,4 +72,25 @@ describe('Openings workspace', () => {
       orientation: 'white',
     });
   });
+
+  it('switches a Black Opening Course into Drill Mode with the board oriented to Black', async () => {
+    const user = userEvent.setup();
+    render(<OpeningsWorkspace />);
+
+    const caroKann = screen.getByRole('article', { name: 'Caro-Kann Defense' });
+    await user.click(within(caroKann).getByRole('button', { name: /open opening course/i }));
+    await user.click(screen.getByRole('button', { name: 'Drill Mode' }));
+
+    expect(
+      screen.getByRole('region', { name: 'Caro-Kann Defense Drill Mode board' }),
+    ).toHaveAttribute('data-orientation', 'black');
+    expect(screen.getByRole('status', { name: 'Drill feedback' })).toHaveTextContent(
+      'Your move as Black',
+    );
+
+    await user.click(screen.getByRole('button', { name: 'Hint' }));
+    expect(screen.getByRole('status', { name: 'Drill feedback' })).toHaveTextContent(
+      'move the highlighted piece',
+    );
+  });
 });

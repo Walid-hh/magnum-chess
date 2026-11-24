@@ -8,6 +8,7 @@ import {
   ChevronRight,
   Microscope,
   Swords,
+  Target,
 } from 'lucide-react';
 import { ChessBoard, type NavigationDirection } from '../../components/board';
 import type { BoardOrientation, OpeningProgress, WorkspaceId } from '../../domain';
@@ -18,11 +19,26 @@ import {
   isLineCompleted,
   moveLabel,
   navigateSession,
+  type DrillSession,
   type OpeningCourse,
-  type OpeningSessionSource,
 } from '../../openings';
 import { useAppStore } from '../../store/useAppStore';
 import { BookmarkButton, CourseTags } from './CourseBadges';
+import { OpeningDrillPanel } from './OpeningDrillPanel';
+
+type CourseMode = 'learn' | 'drill' | 'model-game';
+
+const MODE_OPTIONS: Array<{ value: CourseMode; label: string }> = [
+  { value: 'learn', label: 'Learn Mode' },
+  { value: 'drill', label: 'Drill Mode' },
+  { value: 'model-game', label: 'Model Game' },
+];
+
+const MODE_EYEBROW: Record<CourseMode, string> = {
+  learn: 'Learn Mode',
+  drill: 'Drill Mode',
+  'model-game': 'Learn Mode · Model Game',
+};
 
 export interface OpeningCourseViewProps {
   course: OpeningCourse;
@@ -30,6 +46,7 @@ export interface OpeningCourseViewProps {
   onBack: () => void;
   onToggleBookmark: () => void;
   onLineLearned: (lineId: string) => void;
+  onDrillCompleted: (session: DrillSession) => void;
 }
 
 export function OpeningCourseView({
@@ -38,6 +55,7 @@ export function OpeningCourseView({
   onBack,
   onToggleBookmark,
   onLineLearned,
+  onDrillCompleted,
 }: OpeningCourseViewProps) {
   const preferences = useAppStore((s) => s.preferences);
   const setShowCoordinates = useAppStore((s) => s.setShowCoordinates);
@@ -45,6 +63,8 @@ export function OpeningCourseView({
   const setHandoff = useAppStore((s) => s.setHandoff);
   const setWorkspace = useAppStore((s) => s.setWorkspace);
 
+  const [mode, setMode] = useState<CourseMode>('learn');
+  const [lineId, setLineId] = useState(course.lines[0]?.id ?? '');
   const [session, setSession] = useState(() => createOpeningSession(course));
   const [orientation, setOrientation] = useState<BoardOrientation>(course.side);
 
@@ -52,6 +72,10 @@ export function OpeningCourseView({
   const learnedLineIds = useMemo(
     () => new Set(progress?.completedLineIds ?? []),
     [progress?.completedLineIds],
+  );
+  const drilledLineIds = useMemo(
+    () => new Set(progress?.drilledLineIds ?? []),
+    [progress?.drilledLineIds],
   );
   const { source } = session;
   const activeLine =
@@ -70,9 +94,24 @@ export function OpeningCourseView({
     onLineLearned(activeLine.id);
   }, [activeLine, lineCompleted, learnedLineIds, onLineLearned]);
 
-  const selectSource = (source: OpeningSessionSource) => {
-    setSession(createOpeningSession(course, source));
+  const selectMode = (next: CourseMode) => {
+    setMode(next);
+    if (next === 'model-game') {
+      setSession(createOpeningSession(course, { kind: 'model-game' }));
+    } else if (next === 'learn') {
+      setSession(createOpeningSession(course, { kind: 'line', lineId }));
+    }
   };
+
+  const selectLine = (nextLineId: string) => {
+    setLineId(nextLineId);
+    if (mode === 'learn') {
+      setSession(createOpeningSession(course, { kind: 'line', lineId: nextLineId }));
+    }
+  };
+
+  const lineIndex = course.lines.findIndex((line) => line.id === lineId);
+  const nextLine = course.lines[lineIndex + 1];
 
   const handleNavigate = useCallback((direction: NavigationDirection) => {
     setSession((current) => navigateSession(current, direction));
@@ -90,7 +129,7 @@ export function OpeningCourseView({
     setWorkspace(workspace);
   };
 
-  const showingModelGame = source.kind === 'model-game';
+  const showingModelGame = mode === 'model-game';
 
   return (
     <div className="grid gap-5">
@@ -101,7 +140,7 @@ export function OpeningCourseView({
             <span>Opening Catalog</span>
           </button>
         </div>
-        <span className="eyebrow">Opening Course · Learn Mode</span>
+        <span className="eyebrow">Opening Course · {MODE_EYEBROW[mode]}</span>
         <div className="flex flex-wrap items-center gap-3">
           <h1 className="text-3xl tracking-tight sm:text-4xl">{course.name}</h1>
           <BookmarkButton
@@ -114,23 +153,25 @@ export function OpeningCourseView({
         <p className="text-[var(--muted)]">{course.tagline}</p>
       </div>
 
-      <div className="flex flex-wrap gap-1.5" role="group" aria-label="Study material">
-        <button
-          type="button"
-          className="quiet-btn"
-          aria-pressed={!showingModelGame}
-          onClick={() => selectSource({ kind: 'line', lineId: course.lines[0]?.id ?? '' })}
-        >
-          Lines
-        </button>
-        <button
-          type="button"
-          className="quiet-btn"
-          aria-pressed={showingModelGame}
-          onClick={() => selectSource({ kind: 'model-game' })}
-        >
-          Model Game
-        </button>
+      <div className="flex flex-wrap items-center gap-3">
+        <div className="flex flex-wrap gap-1.5" role="group" aria-label="Course mode">
+          {MODE_OPTIONS.map((option) => (
+            <button
+              key={option.value}
+              type="button"
+              className="quiet-btn"
+              aria-pressed={mode === option.value}
+              onClick={() => selectMode(option.value)}
+            >
+              {option.value === 'drill' && <Target size={15} aria-hidden="true" />}
+              <span>{option.label}</span>
+            </button>
+          ))}
+        </div>
+        <p className="text-xs text-[var(--muted)]">
+          {learnedLineIds.size} / {course.lines.length} Lines learned · {drilledLineIds.size} /{' '}
+          {course.lines.length} drilled
+        </p>
       </div>
 
       {!showingModelGame && (
@@ -140,11 +181,14 @@ export function OpeningCourseView({
               key={line.id}
               type="button"
               className="quiet-btn text-sm"
-              aria-pressed={activeLine?.id === line.id}
-              onClick={() => selectSource({ kind: 'line', lineId: line.id })}
+              aria-pressed={lineId === line.id}
+              onClick={() => selectLine(line.id)}
             >
               {learnedLineIds.has(line.id) && (
                 <CheckCircle2 size={14} aria-label="Learned" className="text-[var(--gold)]" />
+              )}
+              {drilledLineIds.has(line.id) && (
+                <Target size={14} aria-label="Drilled" className="text-[var(--gold)]" />
               )}
               <span>{line.name}</span>
             </button>
@@ -152,142 +196,152 @@ export function OpeningCourseView({
         </div>
       )}
 
-      <div className="grid items-start gap-6 lg:grid-cols-[minmax(0,560px)_minmax(0,1fr)]">
-        <ChessBoard
-          fen={view.fen}
-          orientation={orientation}
-          interactive={false}
-          lastMove={view.lastMove}
-          arrows={view.arrows}
-          highlights={view.highlights}
-          showCoordinates={preferences.showCoordinates}
-          soundEnabled={preferences.soundEnabled}
-          enableKeyboardNavigation
-          showControls
-          ariaLabel={`${course.name} Learn Mode board`}
-          onNavigate={handleNavigate}
-          onOrientationChange={setOrientation}
-          onToggleCoordinates={(next) => void setShowCoordinates(next)}
-          onToggleSound={(next) => void setSoundEnabled(next)}
+      {mode === 'drill' ? (
+        <OpeningDrillPanel
+          key={lineId}
+          course={course}
+          lineId={lineId}
+          onDrillCompleted={onDrillCompleted}
+          onNextLine={nextLine ? () => selectLine(nextLine.id) : undefined}
         />
+      ) : (
+        <div className="grid items-start gap-6 lg:grid-cols-[minmax(0,560px)_minmax(0,1fr)]">
+          <ChessBoard
+            fen={view.fen}
+            orientation={orientation}
+            interactive={false}
+            lastMove={view.lastMove}
+            arrows={view.arrows}
+            highlights={view.highlights}
+            showCoordinates={preferences.showCoordinates}
+            soundEnabled={preferences.soundEnabled}
+            enableKeyboardNavigation
+            showControls
+            ariaLabel={`${course.name} Learn Mode board`}
+            onNavigate={handleNavigate}
+            onOrientationChange={setOrientation}
+            onToggleCoordinates={(next) => void setShowCoordinates(next)}
+            onToggleSound={(next) => void setSoundEnabled(next)}
+          />
 
-        <section className="surface-card grid gap-4">
-          <div>
-            <span className="eyebrow">{showingModelGame ? 'Model Game' : 'Line'}</span>
-            {showingModelGame ? (
-              <>
-                <h2 className="text-xl">{course.modelGame.title}</h2>
-                <p className="text-sm text-[var(--muted)]">
-                  {course.modelGame.white} – {course.modelGame.black} · {course.modelGame.event}
-                  {course.modelGame.year !== null ? `, ${course.modelGame.year}` : ''} ·{' '}
-                  {course.modelGame.result}
-                </p>
-                <p className="mt-2 text-sm">{course.modelGame.summary}</p>
-              </>
-            ) : (
-              <>
-                <h2 className="text-xl">{activeLine?.name}</h2>
-                <p className="text-sm text-[var(--muted)]">{activeLine?.summary}</p>
-              </>
-            )}
-          </div>
+          <section className="surface-card grid gap-4">
+            <div>
+              <span className="eyebrow">{showingModelGame ? 'Model Game' : 'Line'}</span>
+              {showingModelGame ? (
+                <>
+                  <h2 className="text-xl">{course.modelGame.title}</h2>
+                  <p className="text-sm text-[var(--muted)]">
+                    {course.modelGame.white} – {course.modelGame.black} · {course.modelGame.event}
+                    {course.modelGame.year !== null ? `, ${course.modelGame.year}` : ''} ·{' '}
+                    {course.modelGame.result}
+                  </p>
+                  <p className="mt-2 text-sm">{course.modelGame.summary}</p>
+                </>
+              ) : (
+                <>
+                  <h2 className="text-xl">{activeLine?.name}</h2>
+                  <p className="text-sm text-[var(--muted)]">{activeLine?.summary}</p>
+                </>
+              )}
+            </div>
 
-          <div
-            className="rounded-lg border border-[var(--line)] bg-[var(--raised)] p-3"
-            role="region"
-            aria-label="Move explanation"
-            aria-live="polite"
-          >
-            <p className="text-xs text-[var(--muted)]">
-              Move {view.ply} of {view.totalPlies}
-              {lineCompleted ? ' · Line learned' : ''}
-            </p>
-            {view.san ? (
-              <>
-                <p className="mt-1 font-semibold">
-                  {view.moveLabel} {view.san}
-                </p>
-                <p className="mt-1 text-sm">
-                  {view.explanation ?? 'Continue stepping through the game.'}
-                </p>
-              </>
-            ) : (
-              <p className="mt-1 text-sm text-[var(--muted)]">
-                Step forward (→) to see each move and its purpose. ← / → step, ↑ / ↓ jump to the
-                start or end.
+            <div
+              className="rounded-lg border border-[var(--line)] bg-[var(--raised)] p-3"
+              role="region"
+              aria-label="Move explanation"
+              aria-live="polite"
+            >
+              <p className="text-xs text-[var(--muted)]">
+                Move {view.ply} of {view.totalPlies}
+                {lineCompleted ? ' · Line learned' : ''}
               </p>
-            )}
-          </div>
+              {view.san ? (
+                <>
+                  <p className="mt-1 font-semibold">
+                    {view.moveLabel} {view.san}
+                  </p>
+                  <p className="mt-1 text-sm">
+                    {view.explanation ?? 'Continue stepping through the game.'}
+                  </p>
+                </>
+              ) : (
+                <p className="mt-1 text-sm text-[var(--muted)]">
+                  Step forward (→) to see each move and its purpose. ← / → step, ↑ / ↓ jump to the
+                  start or end.
+                </p>
+              )}
+            </div>
 
-          <div
-            className="flex flex-wrap items-center gap-2"
-            role="group"
-            aria-label="Move navigation"
-          >
-            <button
-              type="button"
-              className="quiet-btn"
-              aria-label="Go to start"
-              disabled={view.isAtStart}
-              onClick={() => handleNavigate('start')}
+            <div
+              className="flex flex-wrap items-center gap-2"
+              role="group"
+              aria-label="Move navigation"
             >
-              <ChevronFirst size={16} aria-hidden="true" />
-            </button>
-            <button
-              type="button"
-              className="quiet-btn"
-              aria-label="Previous move"
-              disabled={view.isAtStart}
-              onClick={() => handleNavigate('prev')}
-            >
-              <ChevronLeft size={16} aria-hidden="true" />
-            </button>
-            <button
-              type="button"
-              className="primary-btn"
-              aria-label="Next move"
-              disabled={view.isAtEnd}
-              onClick={() => handleNavigate('next')}
-            >
-              <ChevronRight size={16} aria-hidden="true" />
-            </button>
-            <button
-              type="button"
-              className="quiet-btn"
-              aria-label="Go to end"
-              disabled={view.isAtEnd}
-              onClick={() => handleNavigate('end')}
-            >
-              <ChevronLast size={16} aria-hidden="true" />
-            </button>
-          </div>
-
-          <div className="flex flex-wrap gap-1" aria-label="Moves">
-            {session.plies.map((ply, index) => (
               <button
-                key={index}
                 type="button"
-                className="quiet-btn min-h-0 px-2 py-1 text-xs"
-                aria-pressed={view.ply === index + 1}
-                onClick={() => setSession((current) => goToPly(current, index + 1))}
+                className="quiet-btn"
+                aria-label="Go to start"
+                disabled={view.isAtStart}
+                onClick={() => handleNavigate('start')}
               >
-                {moveLabel(index)} {ply.san}
+                <ChevronFirst size={16} aria-hidden="true" />
               </button>
-            ))}
-          </div>
+              <button
+                type="button"
+                className="quiet-btn"
+                aria-label="Previous move"
+                disabled={view.isAtStart}
+                onClick={() => handleNavigate('prev')}
+              >
+                <ChevronLeft size={16} aria-hidden="true" />
+              </button>
+              <button
+                type="button"
+                className="primary-btn"
+                aria-label="Next move"
+                disabled={view.isAtEnd}
+                onClick={() => handleNavigate('next')}
+              >
+                <ChevronRight size={16} aria-hidden="true" />
+              </button>
+              <button
+                type="button"
+                className="quiet-btn"
+                aria-label="Go to end"
+                disabled={view.isAtEnd}
+                onClick={() => handleNavigate('end')}
+              >
+                <ChevronLast size={16} aria-hidden="true" />
+              </button>
+            </div>
 
-          <div className="flex flex-wrap gap-2 border-t border-[var(--line)] pt-3">
-            <button type="button" className="quiet-btn" onClick={() => handoffTo('bots')}>
-              <Swords size={15} aria-hidden="true" />
-              <span>Spar vs. Bot</span>
-            </button>
-            <button type="button" className="quiet-btn" onClick={() => handoffTo('analysis')}>
-              <Microscope size={15} aria-hidden="true" />
-              <span>Open in Analysis</span>
-            </button>
-          </div>
-        </section>
-      </div>
+            <div className="flex flex-wrap gap-1" aria-label="Moves">
+              {session.plies.map((ply, index) => (
+                <button
+                  key={index}
+                  type="button"
+                  className="quiet-btn min-h-0 px-2 py-1 text-xs"
+                  aria-pressed={view.ply === index + 1}
+                  onClick={() => setSession((current) => goToPly(current, index + 1))}
+                >
+                  {moveLabel(index)} {ply.san}
+                </button>
+              ))}
+            </div>
+
+            <div className="flex flex-wrap gap-2 border-t border-[var(--line)] pt-3">
+              <button type="button" className="quiet-btn" onClick={() => handoffTo('bots')}>
+                <Swords size={15} aria-hidden="true" />
+                <span>Spar vs. Bot</span>
+              </button>
+              <button type="button" className="quiet-btn" onClick={() => handoffTo('analysis')}>
+                <Microscope size={15} aria-hidden="true" />
+                <span>Open in Analysis</span>
+              </button>
+            </div>
+          </section>
+        </div>
+      )}
 
       <section className="surface-card grid gap-3" aria-label="Plan">
         <div>

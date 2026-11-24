@@ -5,7 +5,9 @@ import {
   DEFAULT_CATALOG_FILTER,
   markLineLearned,
   openingCatalog,
+  recordDrillCompletion,
   toggleCourseBookmark,
+  type DrillSession,
   type OpeningCatalogFilter,
   type OpeningCourse,
 } from '../openings';
@@ -56,6 +58,16 @@ export function OpeningsWorkspace() {
     [storeProgress],
   );
 
+  const handleDrillCompleted = useCallback(
+    async (session: DrillSession) => {
+      const next = await recordDrillCompletion(getStorageRepository(), session);
+      if (next) {
+        storeProgress(next);
+      }
+    },
+    [storeProgress],
+  );
+
   const bookmarkedIds = useMemo(
     () =>
       new Set(
@@ -76,6 +88,7 @@ export function OpeningsWorkspace() {
         onBack={() => setSelectedCourseId(null)}
         onToggleBookmark={() => void handleToggleBookmark(selectedCourse.id)}
         onLineLearned={(lineId) => void handleLineLearned(selectedCourse.id, lineId)}
+        onDrillCompleted={(session) => void handleDrillCompleted(session)}
       />
     );
   }
@@ -88,8 +101,8 @@ export function OpeningsWorkspace() {
         <span className="eyebrow">Opening Training</span>
         <h1 className="text-3xl tracking-tight sm:text-4xl">Opening Catalog</h1>
         <p className="text-[var(--muted)]">
-          Choose an Opening Course by side and Skill Level, then study its Plan, Lines and Model
-          Game in Learn Mode.
+          Choose an Opening Course by side and Skill Level, study its Plan, Lines and Model Game in
+          Learn Mode, then play its Lines from memory in Drill Mode.
         </p>
       </div>
 
@@ -174,6 +187,7 @@ function CourseCard({ course, progress, onOpen, onToggleBookmark }: CourseCardPr
   const learned = course.lines.filter((line) =>
     progress?.completedLineIds.includes(line.id),
   ).length;
+  const drilled = course.lines.filter((line) => progress?.drilledLineIds.includes(line.id)).length;
   return (
     <article className="surface-card grid content-between gap-3" aria-label={course.name}>
       <div className="grid gap-2">
@@ -188,7 +202,8 @@ function CourseCard({ course, progress, onOpen, onToggleBookmark }: CourseCardPr
         <h2 className="text-xl">{course.name}</h2>
         <p className="text-sm text-[var(--muted)]">{course.tagline}</p>
         <p className="text-xs text-[var(--muted)]">
-          {learned} / {course.lines.length} Lines learned · Model Game: {course.modelGame.title}
+          {learned} / {course.lines.length} Lines learned · {drilled} / {course.lines.length}{' '}
+          drilled · Model Game: {course.modelGame.title}
         </p>
       </div>
       <div>

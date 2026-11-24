@@ -34,3 +34,22 @@ export async function markLineLearned(
   await storage.saveOpeningProgress(next);
   return next;
 }
+
+/** Records a Line as drilled from memory in Drill Mode. Idempotent. */
+export async function markLineDrilled(
+  storage: StorageRepository,
+  courseId: string,
+  lineId: string,
+): Promise<OpeningProgress> {
+  const current = (await storage.getOpeningProgress(courseId)) ?? emptyOpeningProgress(courseId);
+  if (current.drilledLineIds.includes(lineId)) {
+    return current;
+  }
+  const next: OpeningProgress = {
+    ...current,
+    drilledLineIds: [...current.drilledLineIds, lineId],
+    lastStudiedAt: new Date().toISOString(),
+  };
+  await storage.saveOpeningProgress(next);
+  return next;
+}

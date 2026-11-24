@@ -30,5 +30,25 @@ export {
   type OpeningSessionView,
   type SessionPly,
 } from './session';
-export { emptyOpeningProgress, markLineLearned, toggleCourseBookmark } from './progress';
+export {
+  emptyOpeningProgress,
+  markLineDrilled,
+  markLineLearned,
+  toggleCourseBookmark,
+} from './progress';
+export {
+  createDrillSession,
+  getDrillView,
+  isDrillComplete,
+  recordDrillCompletion,
+  requestDrillHint,
+  restartDrill,
+  retryDrillMove,
+  submitDrillMove,
+  type DrillHintTier,
+  type DrillSession,
+  type DrillSessionView,
+  type DrillVerdict,
+} from './drillSession';
 export { WHITE_OPENING_COURSES } from './courses/white';
+export { BLACK_OPENING_COURSES } from './courses/black';

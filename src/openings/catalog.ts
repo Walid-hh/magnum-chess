@@ -1,4 +1,5 @@
 import type { Side, SkillLevel } from '../domain';
+import { BLACK_OPENING_COURSES } from './courses/black';
 import { WHITE_OPENING_COURSES } from './courses/white';
 import type { OpeningCourse } from './types';
 
@@ -49,5 +50,8 @@ export function createOpeningCatalog(
   };
 }
 
-/** The shipped Opening Catalog. Black Opening Courses are added here as another group. */
-export const openingCatalog: OpeningCatalog = createOpeningCatalog(WHITE_OPENING_COURSES);
+/** The shipped Opening Catalog: 8 White and 8 Black Opening Courses. */
+export const openingCatalog: OpeningCatalog = createOpeningCatalog(
+  WHITE_OPENING_COURSES,
+  BLACK_OPENING_COURSES,
+);
