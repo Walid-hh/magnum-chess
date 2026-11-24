@@ -136,6 +136,14 @@ export interface CrossModeHandoff {
   reviewId?: string;
   /** With `reviewId`: start a Retry Drill on that Game Review for this side right away. */
   startRetryDrill?: Side | 'both';
+  /** Opening Course to open directly in the Openings workspace. */
+  courseId?: string;
+  /** Bot to pre-select in the Bots workspace. */
+  botId?: string;
+  /** Puzzle pack to load in the Puzzles workspace. */
+  puzzlePack?: 'mixed' | 'classics';
+  /** Puzzle theme key (e.g. `fork`) to filter the Puzzles workspace by. */
+  puzzleTheme?: string;
 }
 
 export const STARTING_FEN = 'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1';

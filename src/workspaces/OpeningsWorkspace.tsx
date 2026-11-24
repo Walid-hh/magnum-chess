@@ -12,6 +12,7 @@ import {
   type OpeningCourse,
 } from '../openings';
 import { getStorageRepository } from '../storage';
+import { useAppStore } from '../store/useAppStore';
 import { BookmarkButton, CourseTags } from './openings/CourseBadges';
 import { OpeningCourseView } from './openings/OpeningCourseView';
 
@@ -24,7 +25,16 @@ const SIDE_OPTIONS: Array<{ value: Side | 'all'; label: string }> = [
 export function OpeningsWorkspace() {
   const [filter, setFilter] = useState<OpeningCatalogFilter>(DEFAULT_CATALOG_FILTER);
   const [progress, setProgress] = useState<Record<string, OpeningProgress>>({});
+  const handoff = useAppStore((s) => s.handoff);
+  const clearHandoff = useAppStore((s) => s.clearHandoff);
   const [selectedCourseId, setSelectedCourseId] = useState<string | null>(null);
+
+  useEffect(() => {
+    // Handoffs this workspace sends (to Analysis or Bots) are not for it.
+    if (!handoff?.courseId || handoff.sourceWorkspace === 'openings') return;
+    if (openingCatalog.get(handoff.courseId)) setSelectedCourseId(handoff.courseId);
+    clearHandoff();
+  }, [handoff, clearHandoff]);
 
   useEffect(() => {
     let cancelled = false;
