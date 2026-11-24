@@ -1,0 +1,223 @@
+import { useMemo, useState } from 'react';
+import type { Key } from 'chessground/types';
+import { Flag, Lightbulb, LineChart, Loader2, RefreshCw, Repeat, Undo2, Users } from 'lucide-react';
+import { plyFromFen } from '../../analysis';
+import { canTakeBack, currentFen, type BotSessionState, type GameResult } from '../../bots';
+import { ChessBoard } from '../../components/board';
+import type { BoardArrow, BoardOrientation } from '../../domain';
+import { useAppStore } from '../../store/useAppStore';
+import { BotSkillTags } from './BotSelector';
+import type { BotGame } from './useBotGame';
+
+const REASON_TEXT: Record<GameResult['reason'], string> = {
+  checkmate: 'checkmate',
+  stalemate: 'stalemate',
+  'insufficient-material': 'insufficient material',
+  'threefold-repetition': 'threefold repetition',
+  'fifty-move-rule': 'the 50-move rule',
+  resignation: 'resignation',
+};
+
+function describeResult(session: BotSessionState): string {
+  const { result } = session;
+  if (!result) return '';
+  if (!result.winner) return `Draw by ${REASON_TEXT[result.reason]}.`;
+  const winner = result.winner === session.playerSide ? 'You' : session.bot.name;
+  return `${winner} won by ${REASON_TEXT[result.reason]}.`;
+}
+
+function MoveList({ session }: { session: BotSessionState }) {
+  const rows = useMemo(() => {
+    const startPly = plyFromFen(session.initialFen);
+    const result: { number: number; white?: string; black?: string }[] = [];
+    session.moves.forEach((move, index) => {
+      const ply = startPly + index;
+      const number = Math.floor(ply / 2) + 1;
+      let row = result.at(-1);
+      if (!row || row.number !== number) {
+        row = { number };
+        result.push(row);
+      }
+      if (ply % 2 === 0) row.white = move.san;
+      else row.black = move.san;
+    });
+    return result;
+  }, [session.initialFen, session.moves]);
+
+  if (rows.length === 0) {
+    return <p className="text-sm text-[var(--muted)]">No moves yet.</p>;
+  }
+  return (
+    <ol className="grid max-h-64 gap-1 overflow-y-auto text-sm" aria-label="Move list">
+      {rows.map((row) => (
+        <li key={row.number} className="grid grid-cols-[3rem_1fr_1fr] gap-2">
+          <span className="text-[var(--muted)]">{row.number}.</span> <span>{row.white ?? '…'}</span>{' '}
+          <span>{row.black ?? ''}</span>
+        </li>
+      ))}
+    </ol>
+  );
+}
+
+export interface BotGameViewProps {
+  game: BotGame;
+  session: BotSessionState;
+  hintsAvailable: boolean;
+  onAnalyze: () => void;
+  onNewBot: () => void;
+}
+
+export function BotGameView({
+  game,
+  session,
+  hintsAvailable,
+  onAnalyze,
+  onNewBot,
+}: BotGameViewProps) {
+  const preferences = useAppStore((s) => s.preferences);
+  const setShowCoordinates = useAppStore((s) => s.setShowCoordinates);
+  const setSoundEnabled = useAppStore((s) => s.setSoundEnabled);
+  const [orientation, setOrientation] = useState<BoardOrientation>(session.playerSide);
+
+  const fen = currentFen(session);
+  const last = session.moves.at(-1);
+  const lastMove = useMemo<[Key, Key] | undefined>(
+    () => (last ? [last.uci.slice(0, 2) as Key, last.uci.slice(2, 4) as Key] : undefined),
+    [last],
+  );
+  const arrows = useMemo<BoardArrow[]>(
+    () =>
+      game.hint
+        ? [
+            {
+              orig: game.hint.uci.slice(0, 2) as Key,
+              dest: game.hint.uci.slice(2, 4) as Key,
+              brush: 'blue',
+            },
+          ]
+        : [],
+    [game.hint],
+  );
+
+  const playerTurn = session.status === 'player-turn';
+  const gameOver = session.status === 'game-over';
+  const status = gameOver
+    ? describeResult(session)
+    : game.error
+      ? game.error
+      : game.thinking
+        ? `${session.bot.name} is thinking…`
+        : 'Your move.';
+
+  return (
+    <div className="grid items-start gap-6 lg:grid-cols-[minmax(0,600px)_minmax(0,1fr)]">
+      <ChessBoard
+        fen={fen}
+        orientation={orientation}
+        interactive={playerTurn}
+        allowedColor={playerTurn ? session.playerSide : 'none'}
+        lastMove={lastMove}
+        arrows={arrows}
+        showCoordinates={preferences.showCoordinates}
+        soundEnabled={preferences.soundEnabled}
+        showControls
+        ariaLabel="Bot game board"
+        onMove={(move) =>
+          game.playMove({ from: move.from, to: move.to, promotion: move.promotion })
+        }
+        onOrientationChange={setOrientation}
+        onToggleCoordinates={(next) => void setShowCoordinates(next)}
+        onToggleSound={(next) => void setSoundEnabled(next)}
+      />
+
+      <div className="grid gap-4">
+        <section className="surface-card grid gap-3" aria-labelledby="bot-opponent-heading">
+          <div className="flex flex-wrap items-start justify-between gap-2">
+            <div className="grid gap-1">
+              <span className="eyebrow">
+                You play {session.playerSide === 'white' ? 'White' : 'Black'}
+              </span>
+              <h2 id="bot-opponent-heading" className="text-xl">
+                vs. {session.bot.name}
+              </h2>
+              <BotSkillTags bot={session.bot} />
+            </div>
+          </div>
+          {session.label && (
+            <p className="text-xs text-[var(--muted)]">Sparring from: {session.label}</p>
+          )}
+          <p
+            role="status"
+            className={`flex items-center gap-2 text-sm ${
+              game.error ? 'text-[var(--bad)]' : gameOver ? 'text-[var(--good)]' : ''
+            }`}
+          >
+            {game.thinking && <Loader2 size={14} className="animate-spin" aria-hidden="true" />}
+            {status}
+          </p>
+          {game.error && !gameOver && (
+            <div>
+              <button type="button" className="quiet-btn" onClick={game.retryBotMove}>
+                <RefreshCw size={15} aria-hidden="true" />
+                <span>Retry Bot move</span>
+              </button>
+            </div>
+          )}
+
+          <div className="flex flex-wrap gap-2" role="group" aria-label="Game controls">
+            <button
+              type="button"
+              className="quiet-btn"
+              disabled={!canTakeBack(session)}
+              onClick={game.takeBack}
+            >
+              <Undo2 size={15} aria-hidden="true" />
+              <span>Takeback</span>
+            </button>
+            <button
+              type="button"
+              className="quiet-btn"
+              disabled={!playerTurn || !hintsAvailable || game.hintPending}
+              onClick={game.requestHint}
+            >
+              <Lightbulb size={15} aria-hidden="true" />
+              <span>Hint</span>
+            </button>
+            <button type="button" className="quiet-btn" disabled={gameOver} onClick={game.resign}>
+              <Flag size={15} aria-hidden="true" />
+              <span>Resign</span>
+            </button>
+            <button type="button" className="quiet-btn" onClick={game.rematch}>
+              <Repeat size={15} aria-hidden="true" />
+              <span>Rematch</span>
+            </button>
+            <button type="button" className="quiet-btn" onClick={onNewBot}>
+              <Users size={15} aria-hidden="true" />
+              <span>New Bot</span>
+            </button>
+          </div>
+          <div>
+            <button
+              type="button"
+              className={gameOver ? 'primary-btn' : 'quiet-btn'}
+              onClick={onAnalyze}
+            >
+              <LineChart size={15} aria-hidden="true" />
+              <span>Analyze / Game Review</span>
+            </button>
+          </div>
+        </section>
+
+        <section className="surface-card grid gap-3" aria-labelledby="bot-moves-heading">
+          <div>
+            <span className="eyebrow">Move List</span>
+            <h2 id="bot-moves-heading" className="text-xl">
+              Game
+            </h2>
+          </div>
+          <MoveList session={session} />
+        </section>
+      </div>
+    </div>
+  );
+}
