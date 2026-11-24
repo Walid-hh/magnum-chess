@@ -37,8 +37,53 @@ type Token =
   | { kind: 'nag'; value: number }
   | { kind: 'open' }
   | { kind: 'close' }
-  | { kind: 'result' }
+  | { kind: 'result'; value: string }
   | { kind: 'san'; text: string };
+
+/** Largest PGN accepted for import (bytes of text). */
+export const MAX_PGN_LENGTH = 512 * 1024;
+/** Deepest nesting of side variations accepted. */
+export const MAX_VARIATION_DEPTH = 32;
+
+const HEADER_KEY = /\[\s*([A-Za-z0-9_]+)\s+"/y;
+const WORD_DELIMITER = /[\s{}();[\]$]/;
+
+/** Read a header tag starting at `start` (the "["), scanning the quoted value so it may contain "]". */
+function readHeader(
+  pgn: string,
+  start: number,
+): ParseResult<{ token: Extract<Token, { kind: 'header' }>; end: number }> {
+  HEADER_KEY.lastIndex = start;
+  const keyMatch = HEADER_KEY.exec(pgn);
+  const lineEnd = pgn.indexOf('\n', start);
+  const snippet = pgn.slice(start, lineEnd === -1 ? pgn.length : lineEnd).trim();
+  if (!keyMatch) {
+    return { ok: false, error: `Invalid PGN: malformed header tag ${snippet}.` };
+  }
+  let i = HEADER_KEY.lastIndex;
+  let value = '';
+  while (i < pgn.length && pgn[i] !== '"') {
+    if (pgn[i] === '\\' && i + 1 < pgn.length) {
+      value += pgn[i + 1];
+      i += 2;
+    } else {
+      value += pgn[i];
+      i++;
+    }
+  }
+  if (i >= pgn.length) {
+    return { ok: false, error: `Invalid PGN: malformed header tag ${snippet}.` };
+  }
+  i++; // closing quote
+  while (i < pgn.length && /[ \t]/.test(pgn[i] as string)) i++;
+  if (pgn[i] !== ']') {
+    return { ok: false, error: 'Invalid PGN: a header tag is missing its closing "]".' };
+  }
+  return {
+    ok: true,
+    value: { token: { kind: 'header', key: keyMatch[1] as string, value }, end: i + 1 },
+  };
+}
 
 function tokenize(pgn: string): ParseResult<Token[]> {
   const tokens: Token[] = [];
@@ -50,20 +95,12 @@ function tokenize(pgn: string): ParseResult<Token[]> {
       continue;
     }
     if (ch === '[') {
-      const end = pgn.indexOf(']', i);
-      if (end === -1) {
-        return { ok: false, error: 'Invalid PGN: a header tag is missing its closing "]".' };
+      const header = readHeader(pgn, i);
+      if (!header.ok) {
+        return header;
       }
-      const match = /^\[\s*([A-Za-z0-9_]+)\s+"((?:[^"\\]|\\.)*)"\s*\]$/.exec(pgn.slice(i, end + 1));
-      if (!match) {
-        return { ok: false, error: `Invalid PGN: malformed header tag ${pgn.slice(i, end + 1)}.` };
-      }
-      tokens.push({
-        kind: 'header',
-        key: match[1] as string,
-        value: (match[2] as string).replace(/\\(.)/g, '$1'),
-      });
-      i = end + 1;
+      tokens.push(header.value.token);
+      i = header.value.end;
       continue;
     }
     if (ch === '{') {
@@ -92,20 +129,29 @@ function tokenize(pgn: string): ParseResult<Token[]> {
       i++;
       continue;
     }
+    if (ch === '$') {
+      const nag = /^\$(\d+)/.exec(pgn.slice(i, i + 8));
+      if (!nag) {
+        return { ok: false, error: 'Invalid PGN: "$" must be followed by a NAG number.' };
+      }
+      tokens.push({ kind: 'nag', value: Number(nag[1]) });
+      i += nag[0].length;
+      continue;
+    }
     // Read a whitespace/delimiter-terminated word.
     let end = i;
-    while (end < pgn.length && !/[\s{}();[\]]/.test(pgn[end] as string)) {
+    while (end < pgn.length && !WORD_DELIMITER.test(pgn[end] as string)) {
       end++;
+    }
+    if (end === i) {
+      // A delimiter that cannot start a token here, such as a stray "]" or "}".
+      return { ok: false, error: `Invalid PGN: unexpected "${ch}".` };
     }
     const word = pgn.slice(i, end);
     i = end;
 
     if (RESULT_TOKENS.has(word)) {
-      tokens.push({ kind: 'result' });
-      continue;
-    }
-    if (/^\$\d+$/.test(word)) {
-      tokens.push({ kind: 'nag', value: Number(word.slice(1)) });
+      tokens.push({ kind: 'result', value: word === '½-½' ? '1/2-1/2' : word });
       continue;
     }
     // Strip a leading move number such as "12." or "12..." (possibly glued to the SAN: "12.Nf3").
@@ -137,6 +183,9 @@ export function parsePgn(input: string): ParseResult<GameTree> {
   const pgn = input.replace(/^\uFEFF/, '').trim();
   if (!pgn) {
     return { ok: false, error: 'Invalid PGN: the input is empty.' };
+  }
+  if (pgn.length > MAX_PGN_LENGTH) {
+    return { ok: false, error: 'Invalid PGN: the game is too large to import (512 KB maximum).' };
   }
 
   const tokenized = tokenize(pgn);
@@ -205,6 +254,12 @@ export function parsePgn(input: string): ParseResult<GameTree> {
         if (!parentId) {
           return { ok: false, error: 'Invalid PGN: a variation "(" must follow a move.' };
         }
+        if (variationStack.length >= MAX_VARIATION_DEPTH) {
+          return {
+            ok: false,
+            error: `Invalid PGN: variations are nested deeper than ${MAX_VARIATION_DEPTH} levels.`,
+          };
+        }
         variationStack.push(current);
         current = parentId;
         break;
@@ -219,6 +274,10 @@ export function parsePgn(input: string): ParseResult<GameTree> {
       }
       case 'result':
         if (variationStack.length === 0) {
+          // Keep the game result for bare movetext that carries no Result header.
+          if (!headers.Result && token.value !== '*') {
+            headers.Result = token.value;
+          }
           index = tokens.length;
         }
         break;

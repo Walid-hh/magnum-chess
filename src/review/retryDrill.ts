@@ -1,6 +1,6 @@
 import { Chess } from 'chess.js';
 import { getMainLine, parsePgn } from '../analysis';
-import type { GameReviewRecord, MoveClassification, Side } from '../domain';
+import type { EvaluatedMove, GameReviewRecord, MoveClassification, Side } from '../domain';
 import { sideToMoveFromFen, type EngineAdapter, type EngineScore } from '../engine';
 import { expectedPoints, scoreToCp, sideOfPly } from './classify';
 
@@ -49,10 +49,12 @@ export function extractRetryDrillMoments(
   if (!parsed.ok) return [];
   const line = getMainLine(parsed.value);
   const moments: RetryDrillMoment[] = [];
-  for (const move of review.moves) {
-    const before = line[move.ply - 1];
-    const node = line[move.ply];
-    if (!before || node?.move?.uci !== move.uci) break;
+  // Walk by index: a game from a custom FEN starts at a non-zero ply, so `ply` is not an index.
+  for (let i = 0; i < review.moves.length; i++) {
+    const move = review.moves[i] as EvaluatedMove;
+    const before = line[i];
+    const node = line[i + 1];
+    if (!before || node?.ply !== move.ply || node.move?.uci !== move.uci) break;
     const moveSide = sideOfPly(move.ply);
     if (side !== 'both' && moveSide !== side) continue;
     if (!RETRY_DRILL_CLASSIFICATIONS.includes(move.classification)) continue;

@@ -80,6 +80,17 @@ describe('BotSession', () => {
     expect(exportPgn(afterNf3, { date: '2026.11.24' })).toMatch(/\n\n1\. e4 e5 2\. Nf3 \*$/);
   });
 
+  it('keeps the whole history when the handed-off position repeats an earlier one', () => {
+    const session = startBotSession({
+      bot: clara,
+      side: 'white',
+      fen: 'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 4 3',
+      pgn: '1. Nf3 Nf6 2. Ng1 Ng8',
+    });
+
+    expect(session.moves.map((m) => m.san)).toEqual(['Nf3', 'Nf6', 'Ng1', 'Ng8']);
+  });
+
   it('starts from a bare FEN and exports it as the PGN setup position', () => {
     const fen = 'r1bqkbnr/pppp1ppp/2n5/4p3/4P3/5N2/PPPP1PPP/RNBQKB1R w KQkq - 2 3';
     const session = play(startBotSession({ bot: clara, side: 'white', fen }), 'f1b5');

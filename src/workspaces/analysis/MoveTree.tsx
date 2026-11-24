@@ -40,34 +40,44 @@ export function MoveTree({ tree, currentId, onSelect, classifications }: MoveTre
     );
   };
 
-  /** Render the continuation after `parentId`: main move, its alternatives, then the rest of the line. */
+  /**
+   * Render the continuation after `parentId`: main move, its alternatives, then the rest of the
+   * line. The line itself is walked in a loop; only side variations recurse, so a long game never
+   * grows the call stack.
+   */
   const renderContinuation = (
     parentId: string,
     forceNumber: boolean,
     inVariation: boolean,
   ): ReactNode[] => {
-    const parent = tree.nodes[parentId];
-    const [mainId, ...variationIds] = parent?.children ?? [];
-    const main = mainId ? tree.nodes[mainId] : undefined;
-    if (!main) return [];
+    const out: ReactNode[] = [];
+    let currentParentId: string | undefined = parentId;
+    let showNumber = forceNumber;
+    while (currentParentId) {
+      const parent: MoveNode | undefined = tree.nodes[currentParentId];
+      const [mainId, ...variationIds]: string[] = parent?.children ?? [];
+      const main: MoveNode | undefined = mainId ? tree.nodes[mainId] : undefined;
+      if (!main) break;
 
-    const out: ReactNode[] = [moveButton(main, forceNumber, inVariation)];
-    for (const variationId of variationIds) {
-      const variation = tree.nodes[variationId];
-      if (!variation) continue;
-      out.push(
-        <span
-          key={`var-${variationId}`}
-          className="move-tree-variation"
-          role="group"
-          aria-label="Side variation"
-        >
-          {moveButton(variation, true, true)}
-          {renderContinuation(variationId, false, true)}
-        </span>,
-      );
+      out.push(moveButton(main, showNumber, inVariation));
+      for (const variationId of variationIds) {
+        const variation = tree.nodes[variationId];
+        if (!variation) continue;
+        out.push(
+          <span
+            key={`var-${variationId}`}
+            className="move-tree-variation"
+            role="group"
+            aria-label="Side variation"
+          >
+            {moveButton(variation, true, true)}
+            {renderContinuation(variationId, false, true)}
+          </span>,
+        );
+      }
+      showNumber = variationIds.length > 0;
+      currentParentId = main.id;
     }
-    out.push(...renderContinuation(main.id, variationIds.length > 0, inVariation));
     return out;
   };
 

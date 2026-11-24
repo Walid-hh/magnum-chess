@@ -49,6 +49,8 @@ interface PendingPromotion {
   from: Key;
   to: Key;
   color: Side;
+  /** Position the promotion was started from; the picker closes if the board moves on. */
+  fen: string;
 }
 
 function isEditableElement(target: EventTarget | null): boolean {
@@ -56,12 +58,7 @@ function isEditableElement(target: EventTarget | null): boolean {
     return false;
   }
   const tag = target.tagName;
-  return (
-    tag === 'INPUT' ||
-    tag === 'TEXTAREA' ||
-    tag === 'SELECT' ||
-    target.isContentEditable
-  );
+  return tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || target.isContentEditable;
 }
 
 export function ChessBoard({
@@ -85,7 +82,15 @@ export function ChessBoard({
 }: ChessBoardProps) {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const apiRef = useRef<Api | null>(null);
-  const [pendingPromotion, setPendingPromotion] = useState<PendingPromotion | null>(null);
+  const [promotionState, setPendingPromotion] = useState<PendingPromotion | null>(null);
+  // A promotion started on another position (the board navigated away) is no longer valid.
+  const pendingPromotion = promotionState?.fen === fen ? promotionState : null;
+  const promotionOpenRef = useRef(false);
+  promotionOpenRef.current = pendingPromotion !== null;
+
+  useEffect(() => {
+    setPendingPromotion((current) => (current && current.fen !== fen ? null : current));
+  }, [fen]);
 
   const fenRef = useRef(fen);
   fenRef.current = fen;
@@ -146,6 +151,7 @@ export function ChessBoard({
           from: orig,
           to: dest,
           color: getTurnColor(fenRef.current),
+          fen: fenRef.current,
         });
         return;
       }
@@ -249,6 +255,10 @@ export function ChessBoard({
     }
     const handleKeyDown = (event: KeyboardEvent) => {
       if (isEditableElement(event.target) || event.metaKey || event.ctrlKey || event.altKey) {
+        return;
+      }
+      // Arrow keys must not move the board out from under an open promotion picker.
+      if (promotionOpenRef.current) {
         return;
       }
       const direction = keyToNavigationDirection(event.key);

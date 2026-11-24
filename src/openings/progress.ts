@@ -1,55 +1,50 @@
 import type { OpeningProgress } from '../domain';
 import type { StorageRepository } from '../storage';
+import { emptyOpeningProgress } from '../storage/normalize';
 
-export function emptyOpeningProgress(courseId: string): OpeningProgress {
-  return { courseId, bookmarked: false, completedLineIds: [], drilledLineIds: [] };
-}
+export { emptyOpeningProgress };
 
 /** Flips the bookmark on an Opening Course, keeping any Line progress already stored. */
-export async function toggleCourseBookmark(
+export function toggleCourseBookmark(
   storage: StorageRepository,
   courseId: string,
 ): Promise<OpeningProgress> {
-  const current = (await storage.getOpeningProgress(courseId)) ?? emptyOpeningProgress(courseId);
-  const next: OpeningProgress = { ...current, bookmarked: !current.bookmarked };
-  await storage.saveOpeningProgress(next);
-  return next;
+  return storage.updateOpeningProgress(courseId, (current) => ({
+    ...current,
+    bookmarked: !current.bookmarked,
+  }));
 }
 
 /** Records a Line as learned in Learn Mode. Idempotent. */
-export async function markLineLearned(
+export function markLineLearned(
   storage: StorageRepository,
   courseId: string,
   lineId: string,
 ): Promise<OpeningProgress> {
-  const current = (await storage.getOpeningProgress(courseId)) ?? emptyOpeningProgress(courseId);
-  if (current.completedLineIds.includes(lineId)) {
-    return current;
-  }
-  const next: OpeningProgress = {
-    ...current,
-    completedLineIds: [...current.completedLineIds, lineId],
-    lastStudiedAt: new Date().toISOString(),
-  };
-  await storage.saveOpeningProgress(next);
-  return next;
+  return storage.updateOpeningProgress(courseId, (current) =>
+    current.completedLineIds.includes(lineId)
+      ? current
+      : {
+          ...current,
+          completedLineIds: [...current.completedLineIds, lineId],
+          lastStudiedAt: new Date().toISOString(),
+        },
+  );
 }
 
 /** Records a Line as drilled from memory in Drill Mode. Idempotent. */
-export async function markLineDrilled(
+export function markLineDrilled(
   storage: StorageRepository,
   courseId: string,
   lineId: string,
 ): Promise<OpeningProgress> {
-  const current = (await storage.getOpeningProgress(courseId)) ?? emptyOpeningProgress(courseId);
-  if (current.drilledLineIds.includes(lineId)) {
-    return current;
-  }
-  const next: OpeningProgress = {
-    ...current,
-    drilledLineIds: [...current.drilledLineIds, lineId],
-    lastStudiedAt: new Date().toISOString(),
-  };
-  await storage.saveOpeningProgress(next);
-  return next;
+  return storage.updateOpeningProgress(courseId, (current) =>
+    current.drilledLineIds.includes(lineId)
+      ? current
+      : {
+          ...current,
+          drilledLineIds: [...current.drilledLineIds, lineId],
+          lastStudiedAt: new Date().toISOString(),
+        },
+  );
 }

@@ -103,9 +103,13 @@ function stateFromHandoff(handoff: CrossModeHandoff): {
     const parsed = parseAnalysisInput(handoff.pgn);
     if (parsed.ok) {
       const { state } = parsed.value;
-      const target = getMainLine(state.tree).find(
-        (node) => positionKey(node.fen) === positionKey(handoff.fen),
-      );
+      // Prefer the last exact FEN, then the last matching position, so a repeated position
+      // (e.g. 1. Nf3 Nf6 2. Ng1 Ng8) opens at its latest occurrence instead of the start.
+      const line = getMainLine(state.tree);
+      const wanted = handoff.fen.trim().replace(/\s+/g, ' ');
+      const target =
+        [...line].reverse().find((node) => node.fen === wanted) ??
+        [...line].reverse().find((node) => positionKey(node.fen) === positionKey(wanted));
       return { state: target ? goToNode(state, target.id) : state, error: null };
     }
   }
@@ -146,8 +150,7 @@ export function AnalysisWorkspace({
   const setSoundEnabled = useAppStore((s) => s.setSoundEnabled);
   const handoff = useAppStore((s) => s.handoff);
   const clearHandoff = useAppStore((s) => s.clearHandoff);
-  const setHandoff = useAppStore((s) => s.setHandoff);
-  const setWorkspace = useAppStore((s) => s.setWorkspace);
+  const navigateWithHandoff = useAppStore((s) => s.navigateWithHandoff);
 
   const [orientation, setOrientation] = useState<BoardOrientation>(
     preferences.defaultBoardOrientation,
@@ -162,6 +165,7 @@ export function AnalysisWorkspace({
   const [engineEnabled, setEngineEnabled] = useState(true);
   const [showBestMove, setShowBestMove] = useState(true);
   const [engine, setEngine] = useState<EngineAdapter | null>(null);
+  const [engineChecked, setEngineChecked] = useState(false);
   const storage = useMemo(() => getStorageRepository(), []);
   const gameReview = useGameReview(reviewEngineFactory, storage);
   const { open: openReview, openById: openReviewById, close: closeReview, save } = gameReview;
@@ -187,6 +191,7 @@ export function AnalysisWorkspace({
   useEffect(() => {
     const created = engineFactory();
     setEngine(created);
+    setEngineChecked(true);
     return () => {
       created?.dispose();
     };
@@ -231,6 +236,7 @@ export function AnalysisWorkspace({
   useEffect(() => {
     // Handoffs this workspace sends (Spar vs. Bot) are not for it.
     if (!handoff || handoff.sourceWorkspace === 'analysis') return;
+    if (handoff.targetWorkspace && handoff.targetWorkspace !== 'analysis') return;
     if (handoff.reviewId) {
       const { reviewId, startRetryDrill } = handoff;
       clearHandoff();
@@ -243,6 +249,11 @@ export function AnalysisWorkspace({
     }
     const { state, error } = stateFromHandoff(handoff);
     if (state) {
+      // A handed-off position replaces whatever was shown: no stale drill, review or import.
+      exitDrill();
+      closeReview();
+      setImportedUsername(null);
+      setLoadedSource(undefined);
       setAnalysis(state);
       setLoadedLabel(handoff.label ?? 'Position handed off from another workspace');
     }
@@ -251,7 +262,7 @@ export function AnalysisWorkspace({
       setOrientation(handoff.orientation);
     }
     clearHandoff();
-  }, [handoff, clearHandoff, openReviewById, showReview, handleStartDrill]);
+  }, [handoff, clearHandoff, openReviewById, showReview, handleStartDrill, exitDrill, closeReview]);
 
   const current = getCurrentNode(analysis);
   const fen = current.fen;
@@ -260,9 +271,11 @@ export function AnalysisWorkspace({
   const canGoBack = current.parentId !== null;
   const canGoForward = current.children.length > 0;
 
-  // Live engine lines would give the Retry Drill answer away, so they pause during a drill.
+  // Live engine lines would give the Retry Drill answer away, so they pause during a drill. They
+  // also pause while a Game Review runs so the review's worker pool gets the CPU cores.
+  const reviewRunning = gameReview.status === 'running';
   const engineState = useEngineAnalysis(engine, fen, {
-    enabled: engineEnabled && !drillActive,
+    enabled: engineEnabled && !drillActive && !reviewRunning,
     multiPv: ANALYSIS_MULTI_PV,
     depth: ANALYSIS_DEPTH,
   });
@@ -416,14 +429,13 @@ export function AnalysisWorkspace({
   const handleSpar = () => {
     const path = getPath(analysis.tree, analysis.currentId);
     const sans = path.flatMap((node) => (node.move ? [node.move.san] : []));
-    setHandoff({
+    navigateWithHandoff('bots', {
       fen,
       pgn: movesToPgn(path[0]?.fen ?? fen, sans),
       orientation,
       sourceWorkspace: 'analysis',
       label: loadedLabel ?? 'Analysis position',
     });
-    setWorkspace('bots');
   };
 
   const handleReset = () => {
@@ -438,15 +450,19 @@ export function AnalysisWorkspace({
 
   const engineMessage = drillActive
     ? 'Engine lines are hidden during the Retry Drill.'
-    : engineState.status === 'unavailable'
-      ? 'Stockfish is unavailable in this browser (Web Workers or WebAssembly are missing).'
-      : engineState.status === 'off'
-        ? 'Engine is off. Turn it on to see live lines.'
-        : engineState.status === 'error'
-          ? `Engine error: ${engineState.error ?? 'unknown error'}`
-          : engineState.status === 'done'
-            ? 'No legal moves in this position.'
-            : 'Stockfish is thinking…';
+    : reviewRunning && engineEnabled
+      ? 'Live engine lines pause while the Game Review runs.'
+      : !engineChecked
+        ? 'Starting Stockfish…'
+        : engineState.status === 'unavailable'
+          ? 'Stockfish is unavailable in this browser (Web Workers or WebAssembly are missing).'
+          : engineState.status === 'off'
+            ? 'Engine is off. Turn it on to see live lines.'
+            : engineState.status === 'error'
+              ? `Engine error: ${engineState.error ?? 'unknown error'}`
+              : engineState.status === 'done'
+                ? 'No legal moves in this position.'
+                : 'Stockfish is thinking…';
 
   return (
     <div className="grid gap-5">

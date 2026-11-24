@@ -45,8 +45,7 @@ export function BotsWorkspace({
 }: BotsWorkspaceProps = {}) {
   const handoff = useAppStore((s) => s.handoff);
   const clearHandoff = useAppStore((s) => s.clearHandoff);
-  const setHandoff = useAppStore((s) => s.setHandoff);
-  const setWorkspace = useAppStore((s) => s.setWorkspace);
+  const navigateWithHandoff = useAppStore((s) => s.navigateWithHandoff);
 
   const [engine, setEngine] = useState<BotEngine | null>(null);
   const [engineChecked, setEngineChecked] = useState(false);
@@ -67,6 +66,7 @@ export function BotsWorkspace({
   useEffect(() => {
     // Handoffs this workspace sends (to Analysis) are not for it.
     if (!handoff || handoff.sourceWorkspace === 'bots') return;
+    if (handoff.targetWorkspace && handoff.targetWorkspace !== 'bots') return;
     const botId = handoff.botId && getBotProfile(handoff.botId) ? handoff.botId : DEFAULT_BOT_ID;
     setSelectedBotId(botId);
     // A Training Hub quick launch only picks the Bot; anything else hands off a position to spar from.
@@ -98,14 +98,13 @@ export function BotsWorkspace({
   const analyzeGame = () => {
     const { session } = game;
     if (!session) return;
-    setHandoff({
+    navigateWithHandoff('analysis', {
       fen: currentFen(session),
       pgn: exportPgn(session),
       orientation: session.playerSide,
       sourceWorkspace: 'bots',
       label: `Bot game vs. ${session.bot.name}`,
     });
-    setWorkspace('analysis');
   };
 
   return (

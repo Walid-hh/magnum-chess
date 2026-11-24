@@ -1,13 +1,5 @@
 import type { ReactNode } from 'react';
-import {
-  BookOpen,
-  Bot,
-  Compass,
-  Moon,
-  Puzzle,
-  SearchCheck,
-  Sun,
-} from 'lucide-react';
+import { BookOpen, Bot, Compass, Moon, Puzzle, SearchCheck, Sun } from 'lucide-react';
 import type { WorkspaceId } from '../../domain';
 import { useAppStore } from '../../store/useAppStore';
 
@@ -40,11 +32,7 @@ export function AppShell({ children }: AppShellProps) {
   return (
     <div className="magnum-shell" data-theme={theme}>
       <header className="magnum-header">
-        <button
-          type="button"
-          className="magnum-brand"
-          onClick={() => setWorkspace('training-hub')}
-        >
+        <button type="button" className="magnum-brand" onClick={() => setWorkspace('training-hub')}>
           <span className="magnum-mark" aria-hidden="true">
             ♞
           </span>

@@ -67,7 +67,10 @@ export function isPromotionMove(fen: string, from: Key, to: Key): boolean {
       return false;
     }
     const targetRank = to[1];
-    if ((piece.color === 'w' && targetRank !== '8') || (piece.color === 'b' && targetRank !== '1')) {
+    if (
+      (piece.color === 'w' && targetRank !== '8') ||
+      (piece.color === 'b' && targetRank !== '1')
+    ) {
       return false;
     }
     const legal = chess.moves({ square: from as Square, verbose: true });
@@ -118,15 +121,21 @@ export function keyToNavigationDirection(key: string): NavigationDirection | nul
     case 'ArrowRight':
       return 'next';
     case 'ArrowUp':
+    case 'Home':
       return 'start';
     case 'ArrowDown':
+    case 'End':
       return 'end';
     default:
       return null;
   }
 }
 
-export function resolveNavigationPly(currentPly: number, maxPly: number, key: string): number | null {
+export function resolveNavigationPly(
+  currentPly: number,
+  maxPly: number,
+  key: string,
+): number | null {
   const dir = keyToNavigationDirection(key);
   if (!dir) {
     return null;

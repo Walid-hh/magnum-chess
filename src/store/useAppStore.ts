@@ -29,7 +29,10 @@ export interface AppStoreState {
   preferences: UserPreferences;
   hydrated: boolean;
   handoff: CrossModeHandoff | null;
+  /** Switch workspace directly, dropping any handoff that was not consumed. */
   setWorkspace: (workspace: WorkspaceId) => void;
+  /** Switch workspace and hand it `handoff` (targeted at that workspace) in one update. */
+  navigateWithHandoff: (workspace: WorkspaceId, handoff: CrossModeHandoff) => void;
   hydratePreferences: () => Promise<void>;
   updatePreferences: (patch: Partial<UserPreferences>) => Promise<void>;
   toggleTheme: () => Promise<void>;
@@ -56,6 +59,15 @@ function getInitialPreferences(): UserPreferences {
   return prefs;
 }
 
+function syncWorkspaceHash(workspace: WorkspaceId): void {
+  if (typeof window !== 'undefined') {
+    const targetHash = workspace === 'training-hub' ? '#/' : `#/${workspace}`;
+    if (window.location.hash !== targetHash) {
+      window.history.replaceState(null, '', targetHash);
+    }
+  }
+}
+
 export const useAppStore = create<AppStoreState>((set, get) => ({
   activeWorkspace: getInitialWorkspace(),
   preferences: getInitialPreferences(),
@@ -63,13 +75,13 @@ export const useAppStore = create<AppStoreState>((set, get) => ({
   handoff: null,
 
   setWorkspace(workspace) {
-    set({ activeWorkspace: workspace });
-    if (typeof window !== 'undefined') {
-      const targetHash = workspace === 'training-hub' ? '#/' : `#/${workspace}`;
-      if (window.location.hash !== targetHash) {
-        window.history.replaceState(null, '', targetHash);
-      }
-    }
+    set({ activeWorkspace: workspace, handoff: null });
+    syncWorkspaceHash(workspace);
+  },
+
+  navigateWithHandoff(workspace, handoff) {
+    set({ activeWorkspace: workspace, handoff: { ...handoff, targetWorkspace: workspace } });
+    syncWorkspaceHash(workspace);
   },
 
   async hydratePreferences() {

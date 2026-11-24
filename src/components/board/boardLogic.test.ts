@@ -12,10 +12,34 @@ describe('boardLogic', () => {
   const rookToBackRankFen = '8/4R1k1/8/8/8/8/8/4K3 w - - 0 1';
 
   it.each([
-    { label: 'white pawn moving from 7th to 8th rank', fen: whitePromoFen, from: 'e7', to: 'e8', expected: true },
-    { label: 'black pawn moving from 2nd to 1st rank', fen: blackPromoFen, from: 'e2', to: 'e1', expected: true },
-    { label: 'rook moving from 7th to 8th rank', fen: rookToBackRankFen, from: 'e7', to: 'e8', expected: false },
-    { label: 'regular opening pawn push', fen: 'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1', from: 'e2', to: 'e4', expected: false },
+    {
+      label: 'white pawn moving from 7th to 8th rank',
+      fen: whitePromoFen,
+      from: 'e7',
+      to: 'e8',
+      expected: true,
+    },
+    {
+      label: 'black pawn moving from 2nd to 1st rank',
+      fen: blackPromoFen,
+      from: 'e2',
+      to: 'e1',
+      expected: true,
+    },
+    {
+      label: 'rook moving from 7th to 8th rank',
+      fen: rookToBackRankFen,
+      from: 'e7',
+      to: 'e8',
+      expected: false,
+    },
+    {
+      label: 'regular opening pawn push',
+      fen: 'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1',
+      from: 'e2',
+      to: 'e4',
+      expected: false,
+    },
   ] as const)('detects promotion for $label', ({ fen, from, to, expected }) => {
     expect(isPromotionMove(fen, from, to)).toBe(expected);
   });

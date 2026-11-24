@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   applyBotMove,
   currentFen,
@@ -65,8 +65,17 @@ export function useBotGame(engine: BotEngine | null): BotGame {
       });
     return () => {
       cancelled = true;
+      // Stop the abandoned search so it does not keep the engine busy (takeback, leave, unmount).
+      engine.stop?.();
     };
   }, [session, engine, retryToken]);
+
+  // Each position change invalidates any hint still being computed for the previous one.
+  const hintTokenRef = useRef(0);
+  useEffect(() => {
+    hintTokenRef.current++;
+    setHintPending(false);
+  }, [session]);
 
   const update = useCallback((next: BotSessionState | null) => {
     if (!next) return;
@@ -92,13 +101,19 @@ export function useBotGame(engine: BotEngine | null): BotGame {
 
   const handleRequestHint = useCallback(() => {
     if (!session || !engine || !fen) return;
+    const token = ++hintTokenRef.current;
+    const current = () => token === hintTokenRef.current;
     setHintPending(true);
     requestHint(session, engine)
       .then((uci) => {
-        if (uci) setHint({ fen, uci });
+        if (uci && current()) setHint({ fen, uci });
       })
-      .catch(() => setHint(null))
-      .finally(() => setHintPending(false));
+      .catch(() => {
+        if (current()) setHint(null);
+      })
+      .finally(() => {
+        if (current()) setHintPending(false);
+      });
   }, [session, engine, fen]);
 
   return {

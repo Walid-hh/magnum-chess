@@ -40,8 +40,12 @@ export function useGameReview(
   const mountedRef = useRef(true);
 
   const refreshSaved = useCallback(async () => {
-    const list = await storage.listGameReviews();
-    if (mountedRef.current) setSavedReviews(list);
+    try {
+      const list = await storage.listGameReviews();
+      if (mountedRef.current) setSavedReviews(list);
+    } catch {
+      // Saved reviews are unavailable (storage failure); keep the current list.
+    }
   }, [storage]);
 
   useEffect(() => {
@@ -62,10 +66,14 @@ export function useGameReview(
       setStatus('running');
       setError(null);
       setProgress(null);
+      let saveFailed = false;
       try {
         const record = await runGameReview(pgn, {
           engineFactory,
           storage,
+          onSaveError: () => {
+            saveFailed = true;
+          },
           ...(source ? { source } : {}),
           signal: controller.signal,
           onProgress: (next) => {
@@ -75,6 +83,9 @@ export function useGameReview(
         if (controller.signal.aborted || !mountedRef.current) return;
         setReview(record);
         setStatus('idle');
+        if (saveFailed) {
+          setError('The Game Review finished but could not be saved on this device.');
+        }
         await refreshSaved();
       } catch (caught) {
         if (!mountedRef.current || controllerRef.current !== controller) return;
@@ -105,7 +116,12 @@ export function useGameReview(
 
   const openById = useCallback(
     async (id: string) => {
-      const record = await storage.getGameReview(id);
+      let record: GameReviewRecord | null;
+      try {
+        record = await storage.getGameReview(id);
+      } catch {
+        record = null;
+      }
       if (!mountedRef.current) return null;
       if (record) {
         setReview(record);
@@ -122,9 +138,18 @@ export function useGameReview(
 
   const save = useCallback(
     async (record: GameReviewRecord) => {
-      await storage.saveGameReview(record);
+      let saved = true;
+      try {
+        await storage.saveGameReview(record);
+      } catch {
+        saved = false;
+      }
       if (!mountedRef.current) return;
       setReview((current) => (current?.id === record.id ? record : current));
+      if (!saved) {
+        setError('Progress could not be saved on this device.');
+        return;
+      }
       await refreshSaved();
     },
     [storage, refreshSaved],

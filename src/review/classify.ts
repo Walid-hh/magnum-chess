@@ -108,6 +108,37 @@ function isRecapture(fenBefore: string, uci: string, previous?: PreviousPly): bo
 }
 
 /**
+ * Most material (in pawns) the side to move in `chess` can win with one capture, using a
+ * one-recapture exchange estimate: it wins the target and loses the capturer when the other side
+ * can take back. Pawn captures are ignored.
+ */
+function bestCaptureGain(chess: Chess): number {
+  let worst = 0;
+  for (const reply of chess.moves({ verbose: true })) {
+    if (!reply.captured || reply.captured === 'p') continue;
+    const targetValue = PIECE_VALUES[reply.captured] ?? 0;
+    chess.move({ from: reply.from, to: reply.to, promotion: reply.promotion });
+    const canRecapture = chess.moves({ verbose: true }).some((m) => m.to === reply.to);
+    chess.undo();
+    const net = targetValue - (canRecapture ? (PIECE_VALUES[reply.piece] ?? 0) : 0);
+    worst = Math.max(worst, net);
+  }
+  return worst;
+}
+
+/** What the opponent could already win in `fenBefore` if it were their move. */
+function exposureBefore(fenBefore: string): number {
+  const fields = fenBefore.trim().split(/\s+/);
+  fields[1] = fields[1] === 'w' ? 'b' : 'w';
+  fields[3] = '-';
+  try {
+    return bestCaptureGain(new Chess(fields.join(' ')));
+  } catch {
+    return 0;
+  }
+}
+
+/**
  * Material (in pawns) the opponent can win right after the move by capturing one of the mover's
  * pieces, net of what the move itself captured. Uses a one-recapture exchange estimate: the
  * opponent wins the target and loses the capturer when the mover can take back.
@@ -122,17 +153,17 @@ export function sacrificedMaterial(fenBefore: string, uci: string, fenAfter: str
   } catch {
     return 0;
   }
-  let worst = 0;
-  for (const reply of chess.moves({ verbose: true })) {
-    if (!reply.captured || reply.captured === 'p') continue;
-    const targetValue = PIECE_VALUES[reply.captured] ?? 0;
-    chess.move({ from: reply.from, to: reply.to, promotion: reply.promotion });
-    const canRecapture = chess.moves({ verbose: true }).some((m) => m.to === reply.to);
-    chess.undo();
-    const net = targetValue - (canRecapture ? (PIECE_VALUES[reply.piece] ?? 0) : 0);
-    worst = Math.max(worst, net);
-  }
-  return worst - gainedByMove;
+  return bestCaptureGain(chess) - gainedByMove;
+}
+
+/**
+ * True when the move itself offers material: the opponent can win at least
+ * `SACRIFICE_MIN_MATERIAL` net, and more than it could already win before the move (so leaving an
+ * already-hanging piece en prise is not a sacrifice).
+ */
+function isSacrifice(fenBefore: string, uci: string, fenAfter: string): boolean {
+  const sacrificed = sacrificedMaterial(fenBefore, uci, fenAfter);
+  return sacrificed >= SACRIFICE_MIN_MATERIAL && sacrificed > exposureBefore(fenBefore);
 }
 
 /**
@@ -140,7 +171,7 @@ export function sacrificedMaterial(fenBefore: string, uci: string, fenAfter: str
  *
  * - `Book`: the move follows ECO opening theory.
  * - `Brilliant`: a near-best move (Best band) that sacrifices material — the opponent can win at
- *   least two pawns' worth net — while the mover stays at least roughly equal. Recaptures on the
+ *   least two pawns' worth net, more than it could already win before the move — while the mover stays at least roughly equal. Recaptures on the
  *   square the opponent just captured on are never Brilliant.
  * - `Miss`: after the opponent's Mistake or Blunder, the mover loses more than an Inaccuracy's
  *   worth of expected points (gives back the swing) without dropping into a losing position.
@@ -178,7 +209,7 @@ export function classifyMove(ply: PlyInput, context: ClassifyContext): Classifie
     band === 'Best' &&
     expectedAfter >= BRILLIANT_MIN_EXPECTED_POINTS &&
     !isRecapture(ply.fenBefore, ply.uci, context.previous) &&
-    sacrificedMaterial(ply.fenBefore, ply.uci, ply.fenAfter) >= SACRIFICE_MIN_MATERIAL
+    isSacrifice(ply.fenBefore, ply.uci, ply.fenAfter)
   ) {
     return result('Brilliant');
   }

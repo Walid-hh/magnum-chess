@@ -92,6 +92,21 @@ function loadChess(fen: string): Chess | null {
 }
 
 /** Resolve the start position and handed-off history from a FEN and/or PGN. */
+/**
+ * Index of the position in `fens` the handoff points at: the last exact FEN match first, then the
+ * last placement/side/castling match, so a repeated position resolves to its latest occurrence.
+ */
+function lastMatchingPosition(fens: readonly string[], fen: string): number {
+  const target = fen.trim().replace(/\s+/g, ' ');
+  for (let i = fens.length - 1; i >= 0; i--) {
+    if (fens[i] === target) return i;
+  }
+  for (let i = fens.length - 1; i >= 0; i--) {
+    if (positionKey(fens[i] as string) === positionKey(target)) return i;
+  }
+  return -1;
+}
+
 function resolveStart(
   fen?: string,
   pgn?: string,
@@ -110,14 +125,12 @@ function resolveStart(
         return { initialFen, history: played.map((m) => toSessionMove(m, 'history')) };
       }
       // Keep the history up to the handed-off position; ignore a PGN that never reaches it.
-      if (positionKey(initialFen) === positionKey(fen)) {
-        return { initialFen, history: [] };
-      }
-      const index = played.findIndex((m) => positionKey(m.after) === positionKey(fen));
-      if (index >= 0) {
+      const positions = [initialFen, ...played.map((m) => m.after)];
+      const reached = lastMatchingPosition(positions, fen);
+      if (reached >= 0) {
         return {
           initialFen,
-          history: played.slice(0, index + 1).map((m) => toSessionMove(m, 'history')),
+          history: played.slice(0, reached).map((m) => toSessionMove(m, 'history')),
         };
       }
     }

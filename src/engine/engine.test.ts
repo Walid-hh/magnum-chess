@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { FakeEngineAdapter, fakeLine } from './FakeEngineAdapter';
 import { formatScore, whiteBarPercent } from './score';
 import { StockfishWorkerAdapter, type UciWorker } from './StockfishWorkerAdapter';
@@ -204,6 +204,28 @@ describe('StockfishWorkerAdapter', () => {
     await flush();
     expect(workers).toHaveLength(2);
     expect(workers[1]!.sent.at(-1)).toBe('go depth 20');
+  });
+});
+
+describe('StockfishWorkerAdapter startup', () => {
+  it('rejects the search when the worker never finishes the UCI handshake', async () => {
+    vi.useFakeTimers();
+    try {
+      const silent = new ScriptedWorker();
+      silent.postMessage = (message) => void silent.sent.push(message);
+      const adapter = new StockfishWorkerAdapter({
+        createWorker: () => silent,
+        startupTimeoutMs: 10_000,
+      });
+      const search = adapter.analyze(START, { depth: 10 });
+      const settled = expect(search).rejects.toBeInstanceOf(EngineCrashedError);
+
+      await vi.advanceTimersByTimeAsync(10_000);
+      await settled;
+      expect(silent.terminated).toBe(true);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });
 

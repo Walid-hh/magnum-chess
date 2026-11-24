@@ -1,5 +1,7 @@
 import {
   DEFAULT_PUZZLE_STATS,
+  type GameReviewRecord,
+  type OpeningProgress,
   DEFAULT_USER_PREFERENCES,
   type PuzzleAttemptOutcome,
   type PuzzleStats,
@@ -12,7 +14,10 @@ export function normalizePreferences(raw: unknown): UserPreferences {
   }
   const input = raw as Record<string, unknown>;
   return {
-    theme: input.theme === 'light' || input.theme === 'dark' ? input.theme : DEFAULT_USER_PREFERENCES.theme,
+    theme:
+      input.theme === 'light' || input.theme === 'dark'
+        ? input.theme
+        : DEFAULT_USER_PREFERENCES.theme,
     showCoordinates:
       typeof input.showCoordinates === 'boolean'
         ? input.showCoordinates
@@ -100,5 +105,55 @@ export function applyPuzzleAttempt(
     solvedPuzzleIds,
     assistedPuzzleIds,
     lastPlayedAt: timestamp,
+  };
+}
+
+const stringArray = (value: unknown): string[] =>
+  Array.isArray(value) ? value.filter((item): item is string => typeof item === 'string') : [];
+
+export function emptyOpeningProgress(courseId: string): OpeningProgress {
+  return { courseId, bookmarked: false, completedLineIds: [], drilledLineIds: [] };
+}
+
+/** Fill defaults for Opening Course progress read back from browser storage. */
+export function normalizeOpeningProgress(raw: unknown, courseId?: string): OpeningProgress | null {
+  if (!raw || typeof raw !== 'object') {
+    return null;
+  }
+  const input = raw as Record<string, unknown>;
+  const id = typeof input.courseId === 'string' ? input.courseId : courseId;
+  if (!id) {
+    return null;
+  }
+  return {
+    courseId: id,
+    bookmarked: input.bookmarked === true,
+    completedLineIds: stringArray(input.completedLineIds),
+    drilledLineIds: stringArray(input.drilledLineIds),
+    ...(typeof input.lastStudiedAt === 'string' ? { lastStudiedAt: input.lastStudiedAt } : {}),
+  };
+}
+
+/** Fill defaults for a saved Game Review read back from browser storage. */
+export function normalizeGameReviewRecord(raw: unknown): GameReviewRecord | null {
+  if (!raw || typeof raw !== 'object') {
+    return null;
+  }
+  const input = raw as Partial<GameReviewRecord> & Record<string, unknown>;
+  if (typeof input.id !== 'string') {
+    return null;
+  }
+  const timestamp = typeof input.updatedAt === 'string' ? input.updatedAt : '';
+  return {
+    ...input,
+    id: input.id,
+    title: typeof input.title === 'string' ? input.title : 'Untitled game',
+    pgn: typeof input.pgn === 'string' ? input.pgn : '',
+    createdAt: typeof input.createdAt === 'string' ? input.createdAt : timestamp,
+    updatedAt: timestamp,
+    moves: Array.isArray(input.moves) ? input.moves : [],
+    retryCompletedPlies: Array.isArray(input.retryCompletedPlies)
+      ? input.retryCompletedPlies.filter((ply): ply is number => Number.isInteger(ply))
+      : [],
   };
 }

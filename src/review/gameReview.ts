@@ -13,7 +13,12 @@ import {
   type GameSource,
   type MoveClassification,
 } from '../domain';
-import { EngineWorkerPool, type EngineAdapter, type EngineScore } from '../engine';
+import {
+  createAbortError,
+  EngineWorkerPool,
+  type EngineAdapter,
+  type EngineScore,
+} from '../engine';
 import type { StorageRepository } from '../storage';
 import { classifyMove, sideAccuracy, sideOfPly, type PreviousPly } from './classify';
 import { identifyOpening, isBookPosition } from './ecoBook';
@@ -34,6 +39,11 @@ export interface RunGameReviewOptions {
   depth?: number;
   /** When given, the completed Game Review is saved here. Nothing is saved on cancel or error. */
   storage?: StorageRepository;
+  /**
+   * Called when saving the completed Game Review fails. The computed review is still returned,
+   * so a storage failure never discards the analysis.
+   */
+  onSaveError?: (error: unknown) => void;
   signal?: AbortSignal;
   onProgress?: (progress: GameReviewProgress) => void;
   /** Record id; defaults to a fresh unique id. */
@@ -67,7 +77,11 @@ export function mainLineToPgn(tree: GameTree): string {
   const result = headers.Result ?? '*';
   const sans = line.slice(1).flatMap((node) => (node.move ? [node.move.san] : []));
   const tags = Object.entries(headers).map(
-    ([key, value]) => `[${key} "${value.replace(/\\/g, '\\\\').replace(/"/g, '\\"')}"]`,
+    ([key, value]) =>
+      `[${key} "${value
+        .replace(/[\r\n]+/g, ' ')
+        .replace(/\\/g, '\\\\')
+        .replace(/"/g, '\\"')}"]`,
   );
   const movetext = [formatMoveSequence(rootFen, sans), result].filter(Boolean).join(' ');
   return tags.length > 0 ? `${tags.join('\n')}\n\n${movetext}` : movetext;
@@ -212,6 +226,13 @@ export async function runGameReview(
   };
 
   options.onProgress?.({ completedPlies: totalPlies, totalPlies });
-  await options.storage?.saveGameReview(record);
+  if (options.signal?.aborted) throw createAbortError();
+  if (options.storage) {
+    try {
+      await options.storage.saveGameReview(record);
+    } catch (error) {
+      options.onSaveError?.(error);
+    }
+  }
   return record;
 }
