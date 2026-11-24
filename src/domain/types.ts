@@ -1,12 +1,6 @@
 import type { Key } from 'chessground/types';
 
-export const WORKSPACE_IDS = [
-  'training-hub',
-  'analysis',
-  'openings',
-  'puzzles',
-  'bots',
-] as const;
+export const WORKSPACE_IDS = ['training-hub', 'analysis', 'openings', 'puzzles', 'bots'] as const;
 
 export type WorkspaceId = (typeof WORKSPACE_IDS)[number];
 
@@ -87,6 +81,8 @@ export interface GameReviewRecord {
   blackPlayer?: string;
   result?: string;
   source?: GameSource;
+  /** ECO code and name of the deepest opening-book position reached, e.g. `C50 Italian Game`. */
+  opening?: string;
   whiteAccuracy?: number;
   blackAccuracy?: number;
   moves: EvaluatedMove[];
@@ -136,6 +132,8 @@ export interface CrossModeHandoff {
   orientation?: BoardOrientation;
   sourceWorkspace: WorkspaceId;
   label?: string;
+  /** Saved Game Review to reopen in the Analysis workspace. */
+  reviewId?: string;
 }
 
 export const STARTING_FEN = 'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1';

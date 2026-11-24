@@ -1,22 +1,27 @@
 import type { ReactNode } from 'react';
 import { moveNumberLabel, type GameTree, type MoveNode } from '../../analysis';
+import type { MoveClassification } from '../../domain';
+import { ClassificationBadge } from './ClassificationBadge';
 
 export interface MoveTreeProps {
   tree: GameTree;
   currentId: string;
   onSelect: (nodeId: string) => void;
+  /** Move Classification per node id, from the active Game Review. */
+  classifications?: Readonly<Record<string, MoveClassification>>;
 }
 
 /**
  * Move list with the main line inline and side variations shown as indented, parenthesised
  * blocks right after the move they replace (nested variations nest further).
  */
-export function MoveTree({ tree, currentId, onSelect }: MoveTreeProps) {
+export function MoveTree({ tree, currentId, onSelect, classifications }: MoveTreeProps) {
   const moveButton = (node: MoveNode, showNumber: boolean, inVariation: boolean): ReactNode => {
     if (!node.move) return null;
     const isWhiteMove = (node.ply - 1) % 2 === 0;
     const number = showNumber || isWhiteMove ? moveNumberLabel(node.ply) : null;
     const isCurrent = node.id === currentId;
+    const classification = classifications?.[node.id];
     return (
       <span key={node.id} className="move-tree-item">
         <button
@@ -29,6 +34,7 @@ export function MoveTree({ tree, currentId, onSelect }: MoveTreeProps) {
           {number && <span className="move-tree-number">{number}</span>}
           {node.move.san}
         </button>
+        {classification && <ClassificationBadge classification={classification} />}
         {node.comment && <span className="move-tree-comment">{node.comment}</span>}
       </span>
     );

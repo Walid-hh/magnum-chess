@@ -32,3 +32,15 @@ export {
   type SideToMove,
 } from './uci';
 export { describeScore, formatScore, whiteBarPercent } from './score';
+export {
+  EngineUnavailableError,
+  EngineWorkerPool,
+  MAX_POOL_SIZE,
+  MIN_POOL_SIZE,
+  createAbortError,
+  isAbortError,
+  resolvePoolSize,
+  type EngineWorkerPoolOptions,
+  type PoolMapOptions,
+  type PoolTask,
+} from './workerPool';

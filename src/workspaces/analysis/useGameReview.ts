@@ -1,0 +1,121 @@
+import { useCallback, useEffect, useRef, useState } from 'react';
+import type { GameReviewRecord } from '../../domain';
+import { isAbortError, type EngineAdapter } from '../../engine';
+import { runGameReview, type GameReviewProgress } from '../../review';
+import type { StorageRepository } from '../../storage';
+
+export type GameReviewStatus = 'idle' | 'running' | 'error';
+
+export interface GameReviewController {
+  status: GameReviewStatus;
+  progress: GameReviewProgress | null;
+  error: string | null;
+  /** The Game Review shown in the workspace (just completed or reopened). */
+  review: GameReviewRecord | null;
+  /** Game Reviews saved on this device, newest first. */
+  savedReviews: GameReviewRecord[];
+  run: (pgn: string) => Promise<void>;
+  cancel: () => void;
+  open: (review: GameReviewRecord) => void;
+  openById: (id: string) => Promise<GameReviewRecord | null>;
+  close: () => void;
+}
+
+/**
+ * Drive a Game Review from the UI: one run at a time, cancellable, aborted on unmount so the
+ * worker pool never outlives the workspace. Completed reviews are saved through `storage`.
+ */
+export function useGameReview(
+  engineFactory: () => EngineAdapter | null,
+  storage: StorageRepository,
+): GameReviewController {
+  const [status, setStatus] = useState<GameReviewStatus>('idle');
+  const [progress, setProgress] = useState<GameReviewProgress | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [review, setReview] = useState<GameReviewRecord | null>(null);
+  const [savedReviews, setSavedReviews] = useState<GameReviewRecord[]>([]);
+  const controllerRef = useRef<AbortController | null>(null);
+  const mountedRef = useRef(true);
+
+  const refreshSaved = useCallback(async () => {
+    const list = await storage.listGameReviews();
+    if (mountedRef.current) setSavedReviews(list);
+  }, [storage]);
+
+  useEffect(() => {
+    mountedRef.current = true;
+    void refreshSaved();
+    return () => {
+      mountedRef.current = false;
+      controllerRef.current?.abort();
+      controllerRef.current = null;
+    };
+  }, [refreshSaved]);
+
+  const run = useCallback(
+    async (pgn: string) => {
+      controllerRef.current?.abort();
+      const controller = new AbortController();
+      controllerRef.current = controller;
+      setStatus('running');
+      setError(null);
+      setProgress(null);
+      try {
+        const record = await runGameReview(pgn, {
+          engineFactory,
+          storage,
+          signal: controller.signal,
+          onProgress: (next) => {
+            if (!controller.signal.aborted && mountedRef.current) setProgress(next);
+          },
+        });
+        if (controller.signal.aborted || !mountedRef.current) return;
+        setReview(record);
+        setStatus('idle');
+        await refreshSaved();
+      } catch (caught) {
+        if (!mountedRef.current || controllerRef.current !== controller) return;
+        if (isAbortError(caught)) {
+          setStatus('idle');
+        } else {
+          setStatus('error');
+          setError(caught instanceof Error ? caught.message : 'The Game Review failed.');
+        }
+      } finally {
+        if (controllerRef.current === controller) {
+          controllerRef.current = null;
+          if (mountedRef.current) setProgress(null);
+        }
+      }
+    },
+    [engineFactory, storage, refreshSaved],
+  );
+
+  const cancel = useCallback(() => {
+    controllerRef.current?.abort();
+  }, []);
+
+  const open = useCallback((record: GameReviewRecord) => {
+    setReview(record);
+    setError(null);
+  }, []);
+
+  const openById = useCallback(
+    async (id: string) => {
+      const record = await storage.getGameReview(id);
+      if (!mountedRef.current) return null;
+      if (record) {
+        setReview(record);
+        setError(null);
+      } else {
+        setError('That saved Game Review could not be found.');
+      }
+      return record;
+    },
+    [storage],
+  );
+
+  const close = useCallback(() => setReview(null), []);
+
+  return { status, progress, error, review, savedReviews, run, cancel, open, openById, close };
+}

@@ -10,7 +10,14 @@ import { AnalysisWorkspace } from './AnalysisWorkspace';
 const AFTER_E4 = 'rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq - 0 1';
 
 function renderWorkspace(engine: FakeEngineAdapter) {
-  return render(<AnalysisWorkspace engineFactory={() => engine} />);
+  return render(
+    <AnalysisWorkspace
+      engineFactory={() => engine}
+      reviewEngineFactory={() =>
+        new FakeEngineAdapter({ fallback: [fakeLine(1, { cp: 20 }, ['a2a3'])] })
+      }
+    />,
+  );
 }
 
 const currentFen = () => screen.getByText(/^[rnbqkpRNBQKP1-8/]+ [wb] /).textContent;
@@ -79,6 +86,86 @@ describe('Analysis workspace', () => {
       'data-orientation',
       'black',
     );
+    expect(useAppStore.getState().handoff).toBeNull();
+  });
+
+  it('runs a Game Review, labels the move list, and jumps the board from the evaluation graph', async () => {
+    const user = userEvent.setup();
+    renderWorkspace(new FakeEngineAdapter());
+    await user.type(
+      screen.getByLabelText('Paste a PGN game or a FEN position'),
+      '1. e4 e5 2. h4 *',
+    );
+    await user.click(screen.getByRole('button', { name: 'Load' }));
+
+    await user.click(screen.getByRole('button', { name: 'Run Game Review' }));
+
+    const summary = await screen.findByRole('region', { name: 'Game Review summary' });
+    expect(within(summary).getByLabelText('White accuracy')).toHaveTextContent('100.0%');
+    const moveList = screen.getByLabelText('Move list');
+    expect(
+      within(moveList)
+        .getAllByRole('img')
+        .map((badge) => badge.getAttribute('aria-label')),
+    ).toEqual(['Book', 'Book', 'Best']);
+
+    await user.click(screen.getByRole('button', { name: /^Jump to 1\. e4 / }));
+    expect(currentFen()).toBe(AFTER_E4);
+    expect(within(summary).getByRole('status')).toHaveTextContent('1. e4 · Book');
+
+    await user.click(screen.getByText(/Saved Reviews/));
+    expect(
+      within(screen.getByRole('list', { name: 'Saved Reviews' })).getAllByRole('listitem'),
+    ).toHaveLength(1);
+  });
+
+  it('reopens a saved Game Review handed off from the Training Hub', async () => {
+    const storage = createMemoryStorage({
+      gameReviews: [
+        {
+          id: 'saved-1',
+          title: 'Ann vs Ben',
+          pgn: '1. e4 e5 *',
+          createdAt: '2026-01-01T00:00:00.000Z',
+          updatedAt: '2026-01-01T00:00:00.000Z',
+          whiteAccuracy: 100,
+          blackAccuracy: 12.5,
+          moves: [
+            {
+              ply: 1,
+              san: 'e4',
+              uci: 'e2e4',
+              fen: AFTER_E4,
+              classification: 'Book',
+              evalCp: 30,
+              mateIn: null,
+            },
+            {
+              ply: 2,
+              san: 'e5',
+              uci: 'e7e5',
+              fen: 'rnbqkbnr/pppp1ppp/8/4p3/4P3/8/PPPP1PPP/RNBQKBNR w KQkq - 0 2',
+              classification: 'Blunder',
+              evalCp: 400,
+              mateIn: null,
+            },
+          ],
+          retryCompletedPlies: [],
+        },
+      ],
+    });
+    setStorageRepository(storage);
+    useAppStore
+      .getState()
+      .setHandoff({ fen: STARTING_FEN, sourceWorkspace: 'training-hub', reviewId: 'saved-1' });
+
+    renderWorkspace(new FakeEngineAdapter());
+
+    const summary = await screen.findByRole('region', { name: 'Game Review summary' });
+    expect(within(summary).getByLabelText('Black accuracy')).toHaveTextContent('12.5%');
+    expect(
+      within(screen.getByLabelText('Move list')).getByRole('img', { name: 'Blunder' }),
+    ).toBeInTheDocument();
     expect(useAppStore.getState().handoff).toBeNull();
   });
 });

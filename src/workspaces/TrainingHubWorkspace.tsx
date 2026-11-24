@@ -1,6 +1,12 @@
 import { useEffect, useState } from 'react';
 import { ArrowRight } from 'lucide-react';
-import { DEFAULT_PUZZLE_STATS, type GameReviewRecord, type OpeningProgress, type PuzzleStats } from '../domain';
+import {
+  DEFAULT_PUZZLE_STATS,
+  STARTING_FEN,
+  type GameReviewRecord,
+  type OpeningProgress,
+  type PuzzleStats,
+} from '../domain';
 import { getStorageRepository } from '../storage';
 import { useAppStore } from '../store/useAppStore';
 
@@ -12,6 +18,7 @@ interface HubSummary {
 
 export function TrainingHubWorkspace() {
   const setWorkspace = useAppStore((s) => s.setWorkspace);
+  const setHandoff = useAppStore((s) => s.setHandoff);
   const [summary, setSummary] = useState<HubSummary>({
     reviews: [],
     openingProgress: [],
@@ -36,8 +43,7 @@ export function TrainingHubWorkspace() {
   }, []);
 
   const drilledCourses = summary.openingProgress.filter((p) => p.drilledLineIds.length > 0).length;
-  const totalSolvedPuzzles =
-    summary.puzzleStats.solvedClean + summary.puzzleStats.solvedAssisted;
+  const totalSolvedPuzzles = summary.puzzleStats.solvedClean + summary.puzzleStats.solvedAssisted;
 
   return (
     <div className="grid gap-6">
@@ -120,9 +126,19 @@ export function TrainingHubWorkspace() {
           <button
             type="button"
             className="quiet-btn justify-self-start"
-            onClick={() => setWorkspace('analysis')}
+            onClick={() => {
+              const latest = summary.reviews[0];
+              if (latest) {
+                setHandoff({
+                  fen: STARTING_FEN,
+                  sourceWorkspace: 'training-hub',
+                  reviewId: latest.id,
+                });
+              }
+              setWorkspace('analysis');
+            }}
           >
-            <span>Open Analysis</span>
+            <span>{summary.reviews[0] ? 'Open latest Game Review' : 'Open Analysis'}</span>
             <ArrowRight size={15} aria-hidden="true" />
           </button>
         </section>
