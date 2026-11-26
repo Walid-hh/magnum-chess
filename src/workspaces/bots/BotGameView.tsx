@@ -1,9 +1,9 @@
-import { useMemo, useState } from 'react';
+import { useCallback, useMemo, useState } from 'react';
 import type { Key } from 'chessground/types';
 import { Flag, Lightbulb, LineChart, Loader2, RefreshCw, Repeat, Undo2, Users } from 'lucide-react';
 import { plyFromFen } from '../../analysis';
 import { canTakeBack, currentFen, type BotSessionState, type GameResult } from '../../bots';
-import { ChessBoard } from '../../components/board';
+import { ChessBoard, type NavigationDirection } from '../../components/board';
 import type { BoardArrow, BoardOrientation } from '../../domain';
 import { useAppStore } from '../../store/useAppStore';
 import { BotSkillTags } from './BotSelector';
@@ -79,15 +79,43 @@ export function BotGameView({
   const setSoundEnabled = useAppStore((s) => s.setSoundEnabled);
   const [orientation, setOrientation] = useState<BoardOrientation>(session.playerSide);
 
-  const fen = currentFen(session);
-  const last = session.moves.at(-1);
+  // Review Ply is local and non-mutating: `null` is live play, `0` is the
+  // initial position and `i` is the position after `session.moves[i - 1]`. It
+  // is tied to the move list it was set on, so any new move, Takeback or Rematch
+  // snaps the board back to live.
+  const [review, setReview] = useState<{
+    moves: BotSessionState['moves'];
+    ply: number;
+  } | null>(null);
+  const reviewPly = review && review.moves === session.moves ? review.ply : null;
+  const isViewingLive = reviewPly === null;
+  const totalPlies = session.moves.length;
+  const shownPly = reviewPly ?? totalPlies;
+
+  const onNavigate = useCallback(
+    (direction: NavigationDirection) => {
+      const target =
+        direction === 'start'
+          ? 0
+          : direction === 'prev'
+            ? Math.max(0, shownPly - 1)
+            : direction === 'next'
+              ? shownPly + 1
+              : totalPlies;
+      setReview(target >= totalPlies ? null : { moves: session.moves, ply: target });
+    },
+    [session.moves, shownPly, totalPlies],
+  );
+
+  const last = shownPly > 0 ? session.moves[shownPly - 1] : undefined;
+  const fen = isViewingLive ? currentFen(session) : (last?.fen ?? session.initialFen);
   const lastMove = useMemo<[Key, Key] | undefined>(
     () => (last ? [last.uci.slice(0, 2) as Key, last.uci.slice(2, 4) as Key] : undefined),
     [last],
   );
   const arrows = useMemo<BoardArrow[]>(
     () =>
-      game.hint
+      game.hint && isViewingLive
         ? [
             {
               orig: game.hint.uci.slice(0, 2) as Key,
@@ -96,7 +124,7 @@ export function BotGameView({
             },
           ]
         : [],
-    [game.hint],
+    [game.hint, isViewingLive],
   );
 
   const playerTurn = session.status === 'player-turn';
@@ -114,13 +142,18 @@ export function BotGameView({
       <ChessBoard
         fen={fen}
         orientation={orientation}
-        interactive={playerTurn}
-        allowedColor={playerTurn ? session.playerSide : 'none'}
+        interactive={playerTurn && isViewingLive}
+        allowedColor={playerTurn && isViewingLive ? session.playerSide : 'none'}
         lastMove={lastMove}
         arrows={arrows}
         showCoordinates={preferences.showCoordinates}
         soundEnabled={preferences.soundEnabled}
         showControls
+        showNavigation
+        enableKeyboardNavigation
+        canGoBack={shownPly > 0}
+        canGoForward={!isViewingLive}
+        onNavigate={onNavigate}
         ariaLabel="Bot game board"
         onMove={(move) =>
           game.playMove({ from: move.from, to: move.to, promotion: move.promotion })
@@ -178,7 +211,11 @@ export function BotGameView({
               type="button"
               className="quiet-btn"
               disabled={!playerTurn || !hintsAvailable || game.hintPending}
-              onClick={game.requestHint}
+              onClick={() => {
+                // Snap back to the live position so the hint arrow is visible immediately.
+                setReview(null);
+                game.requestHint();
+              }}
             >
               <Lightbulb size={15} aria-hidden="true" />
               <span>Hint</span>
@@ -191,7 +228,14 @@ export function BotGameView({
               <Repeat size={15} aria-hidden="true" />
               <span>Rematch</span>
             </button>
-            <button type="button" className="quiet-btn" onClick={onNewBot}>
+            <button
+              type="button"
+              className="quiet-btn"
+              onClick={() => {
+                setReview(null);
+                onNewBot();
+              }}
+            >
               <Users size={15} aria-hidden="true" />
               <span>New Bot</span>
             </button>

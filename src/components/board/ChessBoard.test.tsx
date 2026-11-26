@@ -1,4 +1,4 @@
-import { render, screen } from '@testing-library/react';
+import { render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
 import { STARTING_FEN } from '../../domain';
@@ -61,6 +61,38 @@ describe('ChessBoard ergonomics', () => {
 
     await user.click(screen.getByRole('button', { name: /sound/i }));
     expect(onToggleSound).toHaveBeenCalledWith(false);
+  });
+
+  it('dispatches move navigation from the board toolbar and disables it at the corresponding boundary', async () => {
+    const user = userEvent.setup();
+    const onNavigate = vi.fn();
+    const startNavigation = { showNavigation: true, canGoBack: false, canGoForward: true };
+    const { rerender } = render(
+      <ChessBoard fen={STARTING_FEN} showControls onNavigate={onNavigate} {...startNavigation} />,
+    );
+
+    const toolbar = screen.getByRole('toolbar', { name: 'Board controls' });
+    const group = within(toolbar).getByRole('group', { name: 'Move navigation' });
+    const start = within(group).getByRole('button', { name: 'Go to start' });
+    const previous = within(group).getByRole('button', { name: 'Previous move' });
+    const next = within(group).getByRole('button', { name: 'Next move' });
+    const end = within(group).getByRole('button', { name: 'Go to end' });
+
+    expect(start).toBeDisabled();
+    expect(previous).toBeDisabled();
+    await user.click(next);
+    await user.click(end);
+
+    const endNavigation = { showNavigation: true, canGoBack: true, canGoForward: false };
+    rerender(
+      <ChessBoard fen={STARTING_FEN} showControls onNavigate={onNavigate} {...endNavigation} />,
+    );
+
+    expect(next).toBeDisabled();
+    expect(end).toBeDisabled();
+    await user.click(previous);
+    await user.click(start);
+    expect(onNavigate.mock.calls).toEqual([['next'], ['end'], ['prev'], ['start']]);
   });
 });
 

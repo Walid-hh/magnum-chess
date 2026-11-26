@@ -4,7 +4,16 @@ import type { Api } from 'chessground/api';
 import type { Config } from 'chessground/config';
 import type { DrawShape } from 'chessground/draw';
 import type { Key } from 'chessground/types';
-import { FlipVertical2, Hash, Volume2, VolumeX } from 'lucide-react';
+import {
+  ChevronFirst,
+  ChevronLast,
+  ChevronLeft,
+  ChevronRight,
+  FlipVertical2,
+  Hash,
+  Volume2,
+  VolumeX,
+} from 'lucide-react';
 import type {
   BoardArrow,
   BoardOrientation,
@@ -37,6 +46,10 @@ export interface ChessBoardProps {
   soundEnabled?: boolean;
   enableKeyboardNavigation?: boolean;
   showControls?: boolean;
+  /** Renders start/prev/next/end buttons inside the board toolbar (requires `showControls`). */
+  showNavigation?: boolean;
+  canGoBack?: boolean;
+  canGoForward?: boolean;
   ariaLabel?: string;
   onMove?: (move: BoardMoveEvent) => void;
   onNavigate?: (direction: NavigationDirection) => void;
@@ -73,6 +86,9 @@ export function ChessBoard({
   soundEnabled = true,
   enableKeyboardNavigation = false,
   showControls = false,
+  showNavigation = false,
+  canGoBack = true,
+  canGoForward = true,
   ariaLabel = 'Interactive chess board',
   onMove,
   onNavigate,
@@ -282,6 +298,7 @@ export function ChessBoard({
         data-orientation={orientation}
         data-fen={fen}
         data-coordinates={showCoordinates ? 'on' : 'off'}
+        data-arrows={arrows.map((a) => `${a.orig}${a.dest}`).join(',')}
       >
         <div ref={containerRef} className="cg-wrap magnum-cg-wrap" />
         {pendingPromotion && (
@@ -297,39 +314,89 @@ export function ChessBoard({
 
       {showControls && (
         <div className="board-toolbar" role="toolbar" aria-label="Board controls">
-          <button
-            type="button"
-            className="quiet-btn"
-            aria-label="Flip board"
-            onClick={() => onOrientationChange?.(nextOrientation)}
-          >
-            <FlipVertical2 size={15} aria-hidden="true" />
-            <span>Flip</span>
-          </button>
-          <button
-            type="button"
-            className="quiet-btn"
-            aria-label={showCoordinates ? 'Hide coordinates' : 'Show coordinates'}
-            aria-pressed={showCoordinates}
-            onClick={() => onToggleCoordinates?.(!showCoordinates)}
-          >
-            <Hash size={15} aria-hidden="true" />
-            <span>Coords</span>
-          </button>
-          <button
-            type="button"
-            className="quiet-btn"
-            aria-label={soundEnabled ? 'Mute sound effects' : 'Enable sound effects'}
-            aria-pressed={soundEnabled}
-            onClick={() => onToggleSound?.(!soundEnabled)}
-          >
-            {soundEnabled ? (
-              <Volume2 size={15} aria-hidden="true" />
-            ) : (
-              <VolumeX size={15} aria-hidden="true" />
-            )}
-            <span>Sound</span>
-          </button>
+          {showNavigation && (
+            <div
+              className="toolbar-group board-navigation"
+              role="group"
+              aria-label="Move navigation"
+            >
+              <button
+                type="button"
+                className="quiet-btn nav-step"
+                aria-label="Go to start"
+                title="Go to start"
+                disabled={!canGoBack}
+                onClick={() => onNavigate?.('start')}
+              >
+                <ChevronFirst size={16} aria-hidden="true" />
+              </button>
+              <button
+                type="button"
+                className="quiet-btn nav-step"
+                aria-label="Previous move"
+                title="Previous move"
+                disabled={!canGoBack}
+                onClick={() => onNavigate?.('prev')}
+              >
+                <ChevronLeft size={16} aria-hidden="true" />
+              </button>
+              <button
+                type="button"
+                className="quiet-btn nav-step"
+                aria-label="Next move"
+                title="Next move"
+                disabled={!canGoForward}
+                onClick={() => onNavigate?.('next')}
+              >
+                <ChevronRight size={16} aria-hidden="true" />
+              </button>
+              <button
+                type="button"
+                className="quiet-btn nav-step"
+                aria-label="Go to end"
+                title="Go to end"
+                disabled={!canGoForward}
+                onClick={() => onNavigate?.('end')}
+              >
+                <ChevronLast size={16} aria-hidden="true" />
+              </button>
+            </div>
+          )}
+          <div className="toolbar-group board-settings" role="group" aria-label="Board settings">
+            <button
+              type="button"
+              className="quiet-btn"
+              aria-label="Flip board"
+              onClick={() => onOrientationChange?.(nextOrientation)}
+            >
+              <FlipVertical2 size={15} aria-hidden="true" />
+              <span>Flip</span>
+            </button>
+            <button
+              type="button"
+              className="quiet-btn"
+              aria-label={showCoordinates ? 'Hide coordinates' : 'Show coordinates'}
+              aria-pressed={showCoordinates}
+              onClick={() => onToggleCoordinates?.(!showCoordinates)}
+            >
+              <Hash size={15} aria-hidden="true" />
+              <span>Coords</span>
+            </button>
+            <button
+              type="button"
+              className="quiet-btn"
+              aria-label={soundEnabled ? 'Mute sound effects' : 'Enable sound effects'}
+              aria-pressed={soundEnabled}
+              onClick={() => onToggleSound?.(!soundEnabled)}
+            >
+              {soundEnabled ? (
+                <Volume2 size={15} aria-hidden="true" />
+              ) : (
+                <VolumeX size={15} aria-hidden="true" />
+              )}
+              <span>Sound</span>
+            </button>
+          </div>
         </div>
       )}
     </div>

@@ -100,6 +100,41 @@
 .board-toolbar {
   display: flex;
   align-items: center;
+  justify-content: space-between;
   flex-wrap: wrap;
-  gap: 8px;
+  gap: 8px 14px;
+  min-width: 0;
+}
+
+.board-toolbar .toolbar-group {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  min-width: 0;
+}
+
+.board-toolbar .board-settings {
+  margin-left: auto;
+}
+
+.board-toolbar .board-settings .quiet-btn {
+  padding-inline: 9px;
+  font-size: 13px;
+}
+
+.board-toolbar .nav-step {
+  width: 36px;
+  padding-inline: 0;
+  justify-content: center;
+}
+
+@media (max-width: 570px) {
+  .board-toolbar {
+    justify-content: flex-start;
+  }
+
+  .board-toolbar .board-settings {
+    margin-left: 0;
+  }
 }

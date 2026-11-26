@@ -87,8 +87,10 @@ export function useEngineAnalysis(
     };
   }, [engine, fen, enabled, multiPv, depth, throttleMs]);
 
-  if (state.fen !== fen) {
-    return { status: engine ? (enabled ? 'thinking' : 'off') : 'unavailable', fen, lines: [] };
+  if (!engine) return { status: 'unavailable', fen, lines: [] };
+  if (!enabled) return { status: 'off', fen, lines: [] };
+  if (state.fen !== fen || state.status === 'off' || state.status === 'unavailable') {
+    return { status: 'thinking', fen, lines: [] };
   }
   return state;
 }

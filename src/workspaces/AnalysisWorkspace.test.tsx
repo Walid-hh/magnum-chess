@@ -1,6 +1,6 @@
-import { render, screen, waitFor, within } from '@testing-library/react';
+import { act, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { beforeEach, describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { STARTING_FEN, type GameReviewRecord } from '../domain';
 import { FakeEngineAdapter, fakeLine } from '../engine';
 import { ImportError, type GameImportAdapter } from '../import';
@@ -24,6 +24,13 @@ function renderWorkspace(engine: FakeEngineAdapter, gameImportAdapter?: GameImpo
 
 const currentFen = () => screen.getByText(/^[rnbqkpRNBQKP1-8/]+ [wb] /).textContent;
 const currentFenOnBoard = (board: HTMLElement) => board.getAttribute('data-fen');
+const evaluationBar = () => screen.getByRole('meter', { name: 'Evaluation' });
+const rightRailOrder = () =>
+  screen
+    .getAllByRole('heading', {
+      name: /^(Load a game|Engine lines|Game Review|Game & variations)$/,
+    })
+    .map((heading) => heading.textContent);
 
 describe('Analysis workspace', () => {
   beforeEach(() => {
@@ -58,9 +65,179 @@ describe('Analysis workspace', () => {
     expect(engine.calls[0]?.options.multiPv).toBe(3);
   });
 
-  it('rejects a malformed PGN with a clear error and keeps the current game', async () => {
+  it('steps through the game from Board controls and keeps Back to main line in the Move List', async () => {
     const user = userEvent.setup();
     renderWorkspace(new FakeEngineAdapter());
+    await user.type(screen.getByLabelText('Paste a PGN game or a FEN position'), '1. e4 e5 *');
+    await user.click(screen.getByRole('button', { name: 'Load' }));
+
+    const toolbar = screen.getByRole('toolbar', { name: 'Board controls' });
+    const navigation = within(toolbar).getByRole('group', { name: 'Move navigation' });
+    const moves = screen.getByRole('region', { name: 'Game & variations' });
+    expect(
+      within(moves).queryAllByRole('button', {
+        name: /^(Go to start|Previous move|Next move|Go to end)$/,
+      }),
+    ).toHaveLength(0);
+    expect(within(moves).getByRole('button', { name: 'Back to main line' })).toBeInTheDocument();
+    expect(within(navigation).getByRole('button', { name: 'Go to start' })).toBeDisabled();
+    expect(within(navigation).getByRole('button', { name: 'Previous move' })).toBeDisabled();
+
+    await user.click(within(navigation).getByRole('button', { name: 'Next move' }));
+    expect(currentFen()).toBe(AFTER_E4);
+    await user.click(within(navigation).getByRole('button', { name: 'Go to end' }));
+    expect(currentFen()).toBe('rnbqkbnr/pppp1ppp/8/4p3/4P3/8/PPPP1PPP/RNBQKBNR w KQkq - 0 2');
+    await user.click(within(navigation).getByRole('button', { name: 'Previous move' }));
+    expect(currentFen()).toBe(AFTER_E4);
+    await user.click(within(navigation).getByRole('button', { name: 'Go to start' }));
+    expect(currentFen()).toBe(STARTING_FEN);
+  });
+
+  it('moves Load a game below analysis after the first load and keeps it there when New board clears the evaluation', async () => {
+    const user = userEvent.setup();
+    const engine = new FakeEngineAdapter({
+      manual: true,
+      positions: { [AFTER_E4]: [fakeLine(1, { cp: -100 }, ['e7e5'])] },
+    });
+    renderWorkspace(engine);
+    const analysisFirst = ['Engine lines', 'Game Review', 'Game & variations', 'Load a game'];
+
+    expect
+      .soft(rightRailOrder())
+      .toEqual(['Load a game', 'Engine lines', 'Game Review', 'Game & variations']);
+    await user.type(screen.getByLabelText('Paste a PGN game or a FEN position'), AFTER_E4);
+    await user.click(screen.getByRole('button', { name: 'Load' }));
+    expect.soft(rightRailOrder()).toEqual(analysisFirst);
+    await act(async () => engine.finish());
+    expect(evaluationBar()).toHaveAttribute(
+      'aria-valuetext',
+      '-1.00 — Black is better by 1.00 pawns',
+    );
+
+    await user.click(screen.getByRole('button', { name: 'New board' }));
+    expect(rightRailOrder()).toEqual(analysisFirst);
+    expect(evaluationBar()).toHaveAttribute('aria-valuenow', '50');
+  });
+
+  it('cancels the running Game Review when loading a zero-move FEN and discards its results', async () => {
+    const user = userEvent.setup();
+    const storage = createMemoryStorage();
+    setStorageRepository(storage);
+    const reviewEngines: FakeEngineAdapter[] = [];
+    render(
+      <AnalysisWorkspace
+        engineFactory={() => new FakeEngineAdapter()}
+        reviewEngineFactory={() => {
+          const engine = new FakeEngineAdapter({ manual: true });
+          reviewEngines.push(engine);
+          return engine;
+        }}
+      />,
+    );
+
+    const input = screen.getByLabelText('Paste a PGN game or a FEN position');
+    await user.type(input, '1. d4 *');
+    await user.click(screen.getByRole('button', { name: 'Load' }));
+    expect(screen.getByLabelText('Game Review progress')).toBeInTheDocument();
+    expect(reviewEngines.some((engine) => engine.isSearching)).toBe(true);
+
+    await user.clear(input);
+    await user.paste(AFTER_E4);
+    await user.click(screen.getByRole('button', { name: 'Load' }));
+
+    expect(reviewEngines.every((engine) => engine.disposed)).toBe(true);
+    await act(async () => reviewEngines.forEach((engine) => engine.finish()));
+
+    expect(screen.getByRole('region', { name: 'Interactive chess board' })).toHaveAttribute(
+      'data-fen',
+      AFTER_E4,
+    );
+    expect(screen.queryByLabelText('Game Review progress')).not.toBeInTheDocument();
+    expect(screen.queryByRole('region', { name: 'Game Review summary' })).not.toBeInTheDocument();
+    expect(await storage.listGameReviews()).toEqual([]);
+  });
+
+  it.each([
+    { depth: 21, complete: false, arrows: '' },
+    { depth: 22, complete: false, arrows: 'e2e4' },
+    { depth: 21, complete: true, arrows: 'e2e4' },
+  ])(
+    'shows "$arrows" for the best-move arrow at depth $depth (complete: $complete)',
+    async ({ depth, complete, arrows }) => {
+      vi.useFakeTimers();
+      try {
+        const engine = new FakeEngineAdapter({
+          manual: true,
+          fallback: [fakeLine(1, { cp: 34 }, ['e2e4'], depth)],
+        });
+        const { container } = renderWorkspace(engine);
+        await act(async () => {
+          if (complete) engine.finish();
+          else await vi.advanceTimersByTimeAsync(100);
+        });
+
+        expect(
+          screen.getByText(complete ? `Depth ${depth} · complete` : `Depth ${depth}`),
+        ).toBeInTheDocument();
+        expect(container.querySelector('.chess-board-stage')).toHaveAttribute(
+          'data-arrows',
+          arrows,
+        );
+      } finally {
+        vi.useRealTimers();
+      }
+    },
+  );
+
+  it('keeps placeholder rows and the held evaluation while thinking, then clears both when the engine is turned off', async () => {
+    const user = userEvent.setup();
+    const engine = new FakeEngineAdapter({
+      manual: true,
+      positions: {
+        [STARTING_FEN]: [
+          fakeLine(1, { cp: 34 }, ['e2e4']),
+          fakeLine(2, { cp: 28 }, ['d2d4']),
+          fakeLine(3, { cp: 20 }, ['c2c4']),
+        ],
+      },
+    });
+    renderWorkspace(engine);
+    await act(async () => engine.finish());
+
+    await user.click(screen.getByRole('button', { name: /^Line 1:/ }));
+    expect(currentFen()).toBe(AFTER_E4);
+    expect(engine.isSearching).toBe(true);
+    const lines = screen.getByRole('list', { name: 'Top 3 engine lines', busy: true });
+    expect(within(lines).getAllByRole('listitem')).toHaveLength(3);
+    expect(evaluationBar()).toHaveAttribute(
+      'aria-valuetext',
+      '+0.34 — White is better by 0.34 pawns',
+    );
+
+    const toggle = screen.getByRole('button', { name: 'Engine' });
+    await user.click(toggle);
+    expect(screen.queryByRole('list', { name: 'Top 3 engine lines' })).not.toBeInTheDocument();
+    expect(screen.getByText('Engine is off. Turn it on to see live lines.')).toBeInTheDocument();
+    expect(evaluationBar()).toHaveAttribute('aria-valuenow', '50');
+
+    await user.click(toggle);
+    expect(
+      screen.getByRole('list', { name: 'Top 3 engine lines', busy: true }),
+    ).toBeInTheDocument();
+    expect(evaluationBar()).toHaveAttribute('aria-valuenow', '50');
+  });
+
+  it('rejects a malformed PGN with a clear error and keeps the current game', async () => {
+    const user = userEvent.setup();
+    const storage = createMemoryStorage();
+    setStorageRepository(storage);
+    const reviewEngineFactory = vi.fn(() => new FakeEngineAdapter());
+    render(
+      <AnalysisWorkspace
+        engineFactory={() => new FakeEngineAdapter()}
+        reviewEngineFactory={reviewEngineFactory}
+      />,
+    );
 
     const input = screen.getByLabelText('Paste a PGN game or a FEN position');
     await user.type(input, '1. e4 e5 2. Qxf7');
@@ -70,9 +247,14 @@ describe('Analysis workspace', () => {
     expect(input).toHaveAttribute('aria-invalid', 'true');
     expect(currentFen()).toBe(STARTING_FEN);
     expect(screen.queryByRole('button', { name: '1. e4' })).not.toBeInTheDocument();
+    expect(rightRailOrder()[0]).toBe('Load a game');
+    expect(reviewEngineFactory).not.toHaveBeenCalled();
+    expect(screen.queryByLabelText('Game Review progress')).not.toBeInTheDocument();
+    expect(screen.queryByRole('region', { name: 'Game Review summary' })).not.toBeInTheDocument();
+    expect(await storage.listGameReviews()).toEqual([]);
   });
 
-  it('opens a handed-off PGN at the handed-off position and consumes the handoff', () => {
+  it('opens a Bot handoff at its position, consumes it, and starts Game Review', async () => {
     useAppStore.getState().setHandoff({
       // Other tools write the en-passant square even when no capture is possible.
       fen: AFTER_E4.replace(' - ', ' e3 '),
@@ -90,18 +272,27 @@ describe('Analysis workspace', () => {
       'black',
     );
     expect(useAppStore.getState().handoff).toBeNull();
+    expect(await screen.findByRole('region', { name: 'Game Review summary' })).toBeInTheDocument();
   });
 
-  it('runs a Game Review, labels the move list, and jumps the board from the evaluation graph', async () => {
+  it('starts Game Review on Load, labels the move list, and jumps the board from the evaluation graph', async () => {
     const user = userEvent.setup();
     renderWorkspace(new FakeEngineAdapter());
-    await user.type(
-      screen.getByLabelText('Paste a PGN game or a FEN position'),
-      '1. e4 e5 2. h4 *',
-    );
-    await user.click(screen.getByRole('button', { name: 'Load' }));
+    const input = screen.getByLabelText('Paste a PGN game or a FEN position');
+    const pgn = '1. e4 e5 2. h4 *';
+    const expectUnsubmitted = () => {
+      expect(screen.queryByRole('button', { name: '1. e4' })).not.toBeInTheDocument();
+      expect(screen.queryByLabelText('Game Review progress')).not.toBeInTheDocument();
+      expect(screen.queryByRole('region', { name: 'Game Review summary' })).not.toBeInTheDocument();
+    };
 
-    await user.click(screen.getByRole('button', { name: 'Run Game Review' }));
+    await user.type(input, pgn);
+    expectUnsubmitted();
+    await user.clear(input);
+    await user.paste(pgn);
+    expect(input).toHaveValue(pgn);
+    expectUnsubmitted();
+    await user.click(screen.getByRole('button', { name: 'Load' }));
 
     const summary = await screen.findByRole('region', { name: 'Game Review summary' });
     expect(within(summary).getByLabelText('White accuracy')).toHaveTextContent('100.0%');
@@ -122,7 +313,18 @@ describe('Analysis workspace', () => {
     ).toHaveLength(1);
   });
 
-  it('reopens a saved Game Review handed off from the Training Hub', async () => {
+  it('starts Game Review for a PGN with exactly one move', async () => {
+    const user = userEvent.setup();
+    renderWorkspace(new FakeEngineAdapter());
+
+    await user.type(screen.getByLabelText('Paste a PGN game or a FEN position'), '1. e4 *');
+    await user.click(screen.getByRole('button', { name: 'Load' }));
+
+    expect(await screen.findByRole('region', { name: 'Game Review summary' })).toBeInTheDocument();
+  });
+
+  it('reopens a saved Game Review from the Training Hub and shows its active move evaluation without live lines', async () => {
+    const user = userEvent.setup();
     const storage = createMemoryStorage({
       gameReviews: [
         {
@@ -162,7 +364,11 @@ describe('Analysis workspace', () => {
       .getState()
       .setHandoff({ fen: STARTING_FEN, sourceWorkspace: 'training-hub', reviewId: 'saved-1' });
 
-    renderWorkspace(new FakeEngineAdapter());
+    const engine = new FakeEngineAdapter({
+      manual: true,
+      positions: { [AFTER_E4]: [fakeLine(1, { cp: -100 }, ['e7e5'])] },
+    });
+    renderWorkspace(engine);
 
     const summary = await screen.findByRole('region', { name: 'Game Review summary' });
     expect(within(summary).getByLabelText('Black accuracy')).toHaveTextContent('12.5%');
@@ -170,6 +376,24 @@ describe('Analysis workspace', () => {
       within(screen.getByLabelText('Move list')).getByRole('img', { name: 'Blunder' }),
     ).toBeInTheDocument();
     expect(useAppStore.getState().handoff).toBeNull();
+
+    await user.click(screen.getByRole('button', { name: 'Next move' }));
+    await act(async () => engine.finish());
+    expect(evaluationBar()).toHaveAttribute(
+      'aria-valuetext',
+      '-1.00 — Black is better by 1.00 pawns',
+    );
+
+    await user.click(screen.getByRole('button', { name: 'Engine' }));
+    expect(evaluationBar()).toHaveAttribute(
+      'aria-valuetext',
+      '+0.30 — White is better by 0.30 pawns',
+    );
+    await user.click(screen.getByRole('button', { name: 'Next move' }));
+    expect(evaluationBar()).toHaveAttribute(
+      'aria-valuetext',
+      '+4.00 — White is better by 4.00 pawns',
+    );
   });
 
   describe('Retry Drill', () => {
@@ -243,6 +467,9 @@ describe('Analysis workspace', () => {
       expect(screen.queryByRole('button', { name: 'White' })).not.toBeInTheDocument();
       await user.click(screen.getByRole('button', { name: 'Start Retry Drill' }));
 
+      expect.soft(screen.queryByRole('group', { name: 'Move navigation' })).not.toBeInTheDocument();
+      expect.soft(screen.queryByRole('region', { name: 'Engine lines' })).not.toBeInTheDocument();
+
       const board = screen.getByRole('region', { name: 'Interactive chess board' });
       expect(board).toHaveAttribute('data-orientation', 'black');
       expect(currentFenOnBoard(board)).toBe(AFTER_E4);
@@ -282,11 +509,10 @@ describe('Analysis workspace', () => {
   });
 
   describe('Import from Chess.com / Lichess', () => {
-    it('fetches recent public games and loads the chosen one into Analysis', async () => {
+    it('starts Game Review and moves Load a game below analysis while keeping the fetched list', async () => {
       const user = userEvent.setup();
       const adapter: GameImportAdapter = {
-        fetchRecentGames: async (platform, username) => {
-          expect([platform, username]).toEqual(['lichess', 'ben']);
+        fetchRecentGames: async () => {
           return [
             {
               id: 'lichess:g1',
@@ -310,10 +536,19 @@ describe('Analysis workspace', () => {
       await user.click(screen.getByRole('button', { name: 'Fetch games' }));
 
       const list = await screen.findByRole('list', { name: 'Imported games' });
-      await user.click(within(list).getByRole('button', { name: /ann \(1500\) vs ben/ }));
+      const game = within(list).getByRole('button', { name: /ann \(1500\) vs ben/ });
+      expect(rightRailOrder()[0]).toBe('Load a game');
+      await user.click(game);
 
+      expect(rightRailOrder().at(-1)).toBe('Load a game');
+      expect(screen.getByRole('list', { name: 'Imported games' })).toContainElement(game);
       expect(screen.getByRole('button', { name: '2. Nf3' })).toBeInTheDocument();
-      expect(screen.getByRole('status')).toHaveTextContent('Imported from Lichess: ann vs ben');
+      expect(within(screen.getByRole('tabpanel')).getByRole('status')).toHaveTextContent(
+        'Imported from Lichess: ann vs ben',
+      );
+      expect(
+        await screen.findByRole('region', { name: 'Game Review summary' }),
+      ).toBeInTheDocument();
     });
 
     it('shows the import error with the PGN-paste fallback', async () => {
