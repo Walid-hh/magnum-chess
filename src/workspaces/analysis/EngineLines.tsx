@@ -1,4 +1,4 @@
-import { useMemo } from 'react';
+import { useMemo, type CSSProperties } from 'react';
 import { formatMoveSequence, uciLineToSan } from '../../analysis';
 import { formatScore, type EngineLine, type SideToMove } from '../../engine';
 
@@ -9,6 +9,8 @@ export interface EngineLinesProps {
   multiPv: number;
   /** Plays the first move of a line (UCI). */
   onPlayMove: (uci: string) => void;
+  /** A search is running but has no lines yet: keep `multiPv` placeholder rows in place. */
+  loading?: boolean;
   emptyMessage: string;
 }
 
@@ -20,6 +22,7 @@ export function EngineLines({
   lines,
   multiPv,
   onPlayMove,
+  loading = false,
   emptyMessage,
 }: EngineLinesProps) {
   const rows = useMemo(
@@ -31,12 +34,36 @@ export function EngineLines({
     [fen, lines],
   );
 
+  const style = { '--engine-rows': multiPv } as CSSProperties;
+
+  if (rows.length === 0 && loading) {
+    return (
+      <ol
+        className="engine-lines"
+        style={style}
+        aria-label={`Top ${multiPv} engine lines`}
+        aria-busy="true"
+      >
+        {Array.from({ length: multiPv }, (_, i) => (
+          <li key={i} className="engine-line engine-line-placeholder" aria-label="Searching…">
+            <span className="engine-line-score" />
+            <span className="engine-line-pv" />
+          </li>
+        ))}
+      </ol>
+    );
+  }
+
   if (rows.length === 0) {
-    return <p className="text-sm text-[var(--muted)]">{emptyMessage}</p>;
+    return (
+      <div className="engine-lines engine-lines-empty" style={style}>
+        <p className="text-sm text-[var(--muted)]">{emptyMessage}</p>
+      </div>
+    );
   }
 
   return (
-    <ol className="engine-lines" aria-label={`Top ${multiPv} engine lines`}>
+    <ol className="engine-lines" style={style} aria-label={`Top ${multiPv} engine lines`}>
       {rows.map(({ line, text }) => {
         const firstMove = line.pv[0];
         const score = formatScore(line.score, sideToMove);

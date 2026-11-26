@@ -52,6 +52,30 @@ export interface PuzzleSession {
   history: PlayedPuzzleMove[];
 }
 
+/** A position in a Puzzle attempt's history, for stepping back through played moves. */
+export interface PuzzleHistoryPosition {
+  fen: string;
+  lastMove?: [Key, Key];
+}
+
+/** Positions for ply `0` (the Puzzle start) through ply `session.history.length`. */
+export function getPuzzleHistoryPositions(session: PuzzleSession): PuzzleHistoryPosition[] {
+  const chess = new Chess(session.puzzle.fen);
+  const positions: PuzzleHistoryPosition[] = [{ fen: chess.fen() }];
+  for (const move of session.history) {
+    chess.move({
+      from: move.uci.slice(0, 2),
+      to: move.uci.slice(2, 4),
+      promotion: move.uci[4],
+    });
+    positions.push({
+      fen: chess.fen(),
+      lastMove: [move.uci.slice(0, 2) as Key, move.uci.slice(2, 4) as Key],
+    });
+  }
+  return positions;
+}
+
 export interface PuzzleHint {
   tier: HintTier;
   theme: PuzzleTheme | null;

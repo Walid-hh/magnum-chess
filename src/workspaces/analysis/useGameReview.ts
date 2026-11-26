@@ -109,10 +109,24 @@ export function useGameReview(
     controllerRef.current?.abort();
   }, []);
 
-  const open = useCallback((record: GameReviewRecord) => {
-    setReview(record);
-    setError(null);
+  /** Abort any in-flight Game Review so a discarded game never saves or replaces the UI. */
+  const abortActive = useCallback(() => {
+    const controller = controllerRef.current;
+    if (!controller) return;
+    controllerRef.current = null;
+    controller.abort();
+    setStatus('idle');
+    setProgress(null);
   }, []);
+
+  const open = useCallback(
+    (record: GameReviewRecord) => {
+      abortActive();
+      setReview(record);
+      setError(null);
+    },
+    [abortActive],
+  );
 
   const openById = useCallback(
     async (id: string) => {
@@ -134,7 +148,10 @@ export function useGameReview(
     [storage],
   );
 
-  const close = useCallback(() => setReview(null), []);
+  const close = useCallback(() => {
+    abortActive();
+    setReview(null);
+  }, [abortActive]);
 
   const save = useCallback(
     async (record: GameReviewRecord) => {

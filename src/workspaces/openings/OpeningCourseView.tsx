@@ -1,15 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import {
-  ArrowLeft,
-  CheckCircle2,
-  ChevronFirst,
-  ChevronLast,
-  ChevronLeft,
-  ChevronRight,
-  Microscope,
-  Swords,
-  Target,
-} from 'lucide-react';
+import { ArrowLeft, CheckCircle2, Microscope, Swords, Target } from 'lucide-react';
 import { ChessBoard, type NavigationDirection } from '../../components/board';
 import type { BoardOrientation, OpeningProgress, WorkspaceId } from '../../domain';
 import {
@@ -215,6 +205,9 @@ export function OpeningCourseView({
             soundEnabled={preferences.soundEnabled}
             enableKeyboardNavigation
             showControls
+            showNavigation
+            canGoBack={!view.isAtStart}
+            canGoForward={!view.isAtEnd}
             ariaLabel={`${course.name} Learn Mode board`}
             onNavigate={handleNavigate}
             onOrientationChange={setOrientation}
@@ -268,49 +261,6 @@ export function OpeningCourseView({
                   start or end.
                 </p>
               )}
-            </div>
-
-            <div
-              className="flex flex-wrap items-center gap-2"
-              role="group"
-              aria-label="Move navigation"
-            >
-              <button
-                type="button"
-                className="quiet-btn"
-                aria-label="Go to start"
-                disabled={view.isAtStart}
-                onClick={() => handleNavigate('start')}
-              >
-                <ChevronFirst size={16} aria-hidden="true" />
-              </button>
-              <button
-                type="button"
-                className="quiet-btn"
-                aria-label="Previous move"
-                disabled={view.isAtStart}
-                onClick={() => handleNavigate('prev')}
-              >
-                <ChevronLeft size={16} aria-hidden="true" />
-              </button>
-              <button
-                type="button"
-                className="primary-btn"
-                aria-label="Next move"
-                disabled={view.isAtEnd}
-                onClick={() => handleNavigate('next')}
-              >
-                <ChevronRight size={16} aria-hidden="true" />
-              </button>
-              <button
-                type="button"
-                className="quiet-btn"
-                aria-label="Go to end"
-                disabled={view.isAtEnd}
-                onClick={() => handleNavigate('end')}
-              >
-                <ChevronLast size={16} aria-hidden="true" />
-              </button>
             </div>
 
             <div className="flex flex-wrap gap-1" aria-label="Moves">

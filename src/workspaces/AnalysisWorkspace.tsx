@@ -1,10 +1,14 @@
-import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react';
+import {
+  Fragment,
+  useCallback,
+  useEffect,
+  useMemo,
+  useState,
+  type FormEvent,
+  type ReactNode,
+} from 'react';
 import type { Key } from 'chessground/types';
 import {
-  ChevronFirst,
-  ChevronLast,
-  ChevronLeft,
-  ChevronRight,
   CloudDownload,
   Cpu,
   CornerUpLeft,
@@ -40,7 +44,13 @@ import type {
   MoveClassification,
   Side,
 } from '../domain';
-import { createStockfishEngine, sideToMoveFromFen, type EngineAdapter } from '../engine';
+import {
+  createStockfishEngine,
+  sideToMoveFromFen,
+  type EngineAdapter,
+  type EngineScore,
+  type SideToMove,
+} from '../engine';
 import {
   createGameImportAdapter,
   IMPORT_PLATFORM_LABELS,
@@ -88,6 +98,30 @@ export interface AnalysisWorkspaceProps {
 const defaultGameImportAdapter = createGameImportAdapter();
 
 type LoaderTab = 'paste' | 'import';
+
+/** An engine score together with the side it is relative to, so it can be shown for another FEN. */
+interface HeldEvaluation {
+  score: EngineScore;
+  sideToMove: SideToMove;
+}
+
+/** The Game Review's evaluation of a reviewed move, relative to the side to move after it. */
+function reviewedEvaluation(move: EvaluatedMove | null): HeldEvaluation | null {
+  // Saved reviews come from IndexedDB, so a corrupt record must not throw here.
+  if (!move || typeof move.fen !== 'string') return null;
+  const score: EngineScore | null =
+    typeof move.mateIn === 'number'
+      ? { type: 'mate', value: move.mateIn }
+      : typeof move.evalCp === 'number'
+        ? { type: 'cp', value: move.evalCp }
+        : null;
+  return score ? { score, sideToMove: sideToMoveFromFen(move.fen) } : null;
+}
+
+/** A Game Review needs at least one main-line move. */
+function hasMoves(state: AnalysisState): boolean {
+  return getMainLine(state.tree).length > 1;
+}
 
 /** Placement, side to move and castling rights; ignores en-passant notation differences between tools. */
 function positionKey(fen: string): string {
@@ -166,9 +200,19 @@ export function AnalysisWorkspace({
   const [showBestMove, setShowBestMove] = useState(true);
   const [engine, setEngine] = useState<EngineAdapter | null>(null);
   const [engineChecked, setEngineChecked] = useState(false);
+  /** Session-scoped: once anything is loaded, Load a game moves to the bottom of the right rail. */
+  const [hasLoadedGame, setHasLoadedGame] = useState(false);
+  /** Last live evaluation, shown while the next position's search has not produced a line yet. */
+  const [heldEval, setHeldEval] = useState<HeldEvaluation | null>(null);
   const storage = useMemo(() => getStorageRepository(), []);
   const gameReview = useGameReview(reviewEngineFactory, storage);
-  const { open: openReview, openById: openReviewById, close: closeReview, save } = gameReview;
+  const {
+    open: openReview,
+    openById: openReviewById,
+    close: closeReview,
+    save,
+    run: runReview,
+  } = gameReview;
 
   /** Remember which mistakes were fixed so the Training Hub can track Retry Drill progress. */
   const handleDrillComplete = useCallback(
@@ -207,9 +251,11 @@ export function AnalysisWorkspace({
       }
       exitDrill();
       setAnalysis(parsed.value.state);
+      setHasLoadedGame(true);
       setInputError(null);
       setLoadedLabel(`Opened Game Review: ${review.title}`);
       setLoadedSource(review.source);
+      setHeldEval(null);
       openReview(review);
     },
     [openReview, exitDrill],
@@ -255,14 +301,29 @@ export function AnalysisWorkspace({
       setImportedUsername(null);
       setLoadedSource(undefined);
       setAnalysis(state);
+      setHasLoadedGame(true);
+      setHeldEval(null);
       setLoadedLabel(handoff.label ?? 'Position handed off from another workspace');
+      // A finished Bot game arrives ready to review.
+      if (handoff.sourceWorkspace === 'bots' && hasMoves(state)) {
+        void runReview(mainLineToPgn(state.tree));
+      }
     }
     setInputError(error);
     if (handoff.orientation) {
       setOrientation(handoff.orientation);
     }
     clearHandoff();
-  }, [handoff, clearHandoff, openReviewById, showReview, handleStartDrill, exitDrill, closeReview]);
+  }, [
+    handoff,
+    clearHandoff,
+    openReviewById,
+    showReview,
+    handleStartDrill,
+    exitDrill,
+    closeReview,
+    runReview,
+  ]);
 
   const current = getCurrentNode(analysis);
   const fen = current.fen;
@@ -282,11 +343,20 @@ export function AnalysisWorkspace({
   const topLine = engineState.lines[0];
   const depth = engineState.lines.reduce((max, line) => Math.max(max, line.depth), 0);
 
+  // Shallow best moves flicker between candidates, so the arrow waits for the full search depth
+  // (or a search that ended early, e.g. a forced mate).
+  const engineDone = engineState.status === 'done';
   const arrows = useMemo<BoardArrow[]>(() => {
     const best = topLine?.pv[0];
-    if (!showBestMove || !best) return [];
+    if (!showBestMove || !best || !(topLine.depth >= ANALYSIS_DEPTH || engineDone)) return [];
     return [{ orig: best.slice(0, 2) as Key, dest: best.slice(2, 4) as Key, brush: 'green' }];
-  }, [showBestMove, topLine]);
+  }, [showBestMove, topLine, engineDone]);
+
+  useEffect(() => {
+    if (topLine) {
+      setHeldEval({ score: topLine.score, sideToMove: sideToMoveFromFen(engineState.fen) });
+    }
+  }, [topLine, engineState.fen]);
 
   const reviewed = useMemo(
     () => reviewedNodes(analysis, gameReview.review),
@@ -298,6 +368,18 @@ export function AnalysisWorkspace({
     return out;
   }, [reviewed]);
   const activeReviewedMove = reviewed.get(analysis.currentId) ?? null;
+  const liveEval = topLine && engineState.fen === fen ? { score: topLine.score, sideToMove } : null;
+  const reviewEval =
+    gameReview.review || reviewRunning ? reviewedEvaluation(activeReviewedMove) : null;
+  // The held live evaluation only bridges searches of a running engine; a Retry Drill board,
+  // a switched-off engine or a finished search with no lines (checkmate/stalemate) never uses it.
+  const heldEvalUsable =
+    engineEnabled && !(engineState.status === 'done' && engineState.lines.length === 0);
+  const barEval = drillMoment
+    ? null
+    : heldEvalUsable
+      ? (liveEval ?? reviewEval ?? heldEval)
+      : (liveEval ?? reviewEval);
   const reviewedMoves = useMemo(() => [...reviewed.values()], [reviewed]);
   const mainLineMoveCount = getMainLine(analysis.tree).length - 1;
 
@@ -393,9 +475,11 @@ export function AnalysisWorkspace({
     const { kind, state } = parsed.value;
     exitDrill();
     setAnalysis(state);
+    setHasLoadedGame(true);
     setInputError(null);
     setLoadedSource(kind === 'fen' ? 'fen' : 'pgn');
     setImportedUsername(null);
+    setHeldEval(null);
     closeReview();
     const { White: white, Black: black } = state.tree.headers;
     setLoadedLabel(
@@ -405,6 +489,9 @@ export function AnalysisWorkspace({
           ? `Loaded PGN: ${white} vs ${black}`
           : 'Loaded PGN game',
     );
+    if (kind !== 'fen' && hasMoves(state)) {
+      void runReview(mainLineToPgn(state.tree), 'pgn');
+    }
   };
 
   const handleImportGame = (game: ImportedGame, username: string) => {
@@ -415,15 +502,21 @@ export function AnalysisWorkspace({
       );
       return;
     }
+    const { state } = parsed.value;
     exitDrill();
-    setAnalysis(parsed.value.state);
+    setAnalysis(state);
+    setHasLoadedGame(true);
     setInputError(null);
     setLoadedSource(game.platform);
     setImportedUsername(username);
+    setHeldEval(null);
     closeReview();
     setLoadedLabel(
       `Imported from ${IMPORT_PLATFORM_LABELS[game.platform]}: ${game.white.username} vs ${game.black.username}`,
     );
+    if (hasMoves(state)) {
+      void runReview(mainLineToPgn(state.tree), game.platform);
+    }
   };
 
   const handleSpar = () => {
@@ -445,12 +538,22 @@ export function AnalysisWorkspace({
     setAnalysis(createAnalysisState());
     setInputError(null);
     setLoadedLabel(null);
+    setHeldEval(null);
     closeReview();
   };
 
-  const engineMessage = drillActive
-    ? 'Engine lines are hidden during the Retry Drill.'
-    : reviewRunning && engineEnabled
+  const handleToggleEngine = () => {
+    // Turning the engine off with no review to fall back on returns the bar to neutral.
+    if (engineEnabled && !gameReview.review && !reviewRunning) setHeldEval(null);
+    setEngineEnabled((on) => !on);
+  };
+
+  // A search in progress keeps the Engine lines rows in place instead of collapsing to a message.
+  // (The Engine lines card is hidden entirely while a Retry Drill is shown.)
+  const showEnginePlaceholders =
+    engineChecked && !reviewRunning && engineState.status === 'thinking';
+  const engineMessage =
+    reviewRunning && engineEnabled
       ? 'Live engine lines pause while the Game Review runs.'
       : !engineChecked
         ? 'Starting Stockfish…'
@@ -463,6 +566,228 @@ export function AnalysisWorkspace({
               : engineState.status === 'done'
                 ? 'No legal moves in this position.'
                 : 'Stockfish is thinking…';
+
+  const loadCard = (
+    <section className="surface-card grid gap-3" aria-labelledby="load-heading">
+      <div>
+        <span className="eyebrow">Import</span>
+        <h2 id="load-heading" className="text-xl">
+          Load a game
+        </h2>
+      </div>
+      <div className="flex flex-wrap gap-2" role="tablist" aria-label="Game source">
+        <button
+          type="button"
+          role="tab"
+          id="loader-tab-paste"
+          className="quiet-btn"
+          aria-selected={loaderTab === 'paste'}
+          aria-controls="loader-panel-paste"
+          onClick={() => setLoaderTab('paste')}
+        >
+          <Upload size={15} aria-hidden="true" />
+          <span>Paste PGN / FEN</span>
+        </button>
+        <button
+          type="button"
+          role="tab"
+          id="loader-tab-import"
+          className="quiet-btn"
+          aria-selected={loaderTab === 'import'}
+          aria-controls="loader-panel-import"
+          onClick={() => setLoaderTab('import')}
+        >
+          <CloudDownload size={15} aria-hidden="true" />
+          <span>Import from Chess.com / Lichess</span>
+        </button>
+      </div>
+      <form
+        className="grid gap-3"
+        onSubmit={handleLoad}
+        hidden={loaderTab !== 'paste'}
+        role="tabpanel"
+        id="loader-panel-paste"
+        aria-labelledby="loader-tab-paste"
+      >
+        <label className="grid gap-1.5 text-sm">
+          <span className="text-[var(--muted)]">Paste a PGN game or a FEN position</span>
+          <textarea
+            className="analysis-input"
+            rows={5}
+            value={inputText}
+            spellCheck={false}
+            aria-invalid={inputError ? true : undefined}
+            aria-describedby={inputError ? 'analysis-input-error' : undefined}
+            placeholder={
+              '1. e4 e5 2. Nf3 Nc6 3. Bb5 a6 *\n— or —\nrnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq - 0 1'
+            }
+            onChange={(event) => setInputText(event.target.value)}
+          />
+        </label>
+        {inputError && (
+          <p id="analysis-input-error" role="alert" className="text-sm text-[var(--bad)]">
+            {inputError}
+          </p>
+        )}
+        {!inputError && loadedLabel && (
+          <p role="status" className="text-sm text-[var(--good)]">
+            {loadedLabel}
+          </p>
+        )}
+        <div>
+          <button type="submit" className="primary-btn">
+            <Upload size={15} aria-hidden="true" />
+            <span>Load</span>
+          </button>
+        </div>
+      </form>
+      <div
+        role="tabpanel"
+        id="loader-panel-import"
+        aria-labelledby="loader-tab-import"
+        hidden={loaderTab !== 'import'}
+      >
+        <GameImportPanel adapter={gameImportAdapter} onSelectGame={handleImportGame} />
+        {!inputError && loadedLabel && (
+          <p role="status" className="mt-3 text-sm text-[var(--good)]">
+            {loadedLabel}
+          </p>
+        )}
+        {inputError && (
+          <p role="alert" className="mt-3 text-sm text-[var(--bad)]">
+            {inputError}
+          </p>
+        )}
+      </div>
+    </section>
+  );
+
+  const engineCard = drillState ? null : (
+    <section className="surface-card grid gap-3" aria-labelledby="engine-heading">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div>
+          <span className="eyebrow">Stockfish 18 · lite WASM</span>
+          <h2 id="engine-heading" className="text-xl">
+            Engine lines
+          </h2>
+        </div>
+        <div className="flex flex-wrap gap-2">
+          <button
+            type="button"
+            className="quiet-btn"
+            aria-pressed={engineEnabled}
+            disabled={!engine}
+            onClick={handleToggleEngine}
+          >
+            <Cpu size={15} aria-hidden="true" />
+            <span>Engine</span>
+          </button>
+          <button
+            type="button"
+            className="quiet-btn"
+            aria-pressed={showBestMove}
+            onClick={() => setShowBestMove((on) => !on)}
+          >
+            <MoveUpRight size={15} aria-hidden="true" />
+            <span>Best-move arrow</span>
+          </button>
+        </div>
+      </div>
+      <p className="text-xs text-[var(--muted)]" aria-live="polite">
+        {engineState.status === 'thinking' || engineState.status === 'done'
+          ? depth > 0
+            ? `Depth ${depth}${engineState.status === 'done' ? ' · complete' : ''}`
+            : 'Starting search…'
+          : ' '}
+      </p>
+      <EngineLines
+        fen={fen}
+        sideToMove={sideToMove}
+        lines={engineState.lines}
+        multiPv={ANALYSIS_MULTI_PV}
+        onPlayMove={handlePlayUci}
+        loading={showEnginePlaceholders}
+        emptyMessage={engineMessage}
+      />
+    </section>
+  );
+
+  const reviewCard = drillState ? (
+    <RetryDrillPanel controller={retryDrill} />
+  ) : (
+    <GameReviewPanel
+      controller={gameReview}
+      canRun={mainLineMoveCount > 0}
+      onRun={handleRunReview}
+      onOpenSaved={showReview}
+      activeMove={activeReviewedMove}
+      retrySides={retrySides}
+      preferredRetrySide={preferredDrillSide}
+      onStartRetryDrill={(side) => {
+        if (gameReview.review) handleStartDrill(gameReview.review, side);
+      }}
+    />
+  );
+
+  const movesCard = (
+    <section className="surface-card grid gap-3" aria-labelledby="moves-heading">
+      <div className="flex items-center justify-between gap-2">
+        <div>
+          <span className="eyebrow">Move List</span>
+          <h2 id="moves-heading" className="text-xl">
+            Game &amp; variations
+          </h2>
+        </div>
+        <div className="flex flex-wrap gap-2">
+          <button type="button" className="quiet-btn" onClick={handleSpar}>
+            <Swords size={15} aria-hidden="true" />
+            <span>Spar vs. Bot</span>
+          </button>
+          <button type="button" className="quiet-btn" onClick={handleReset}>
+            <RotateCcw size={15} aria-hidden="true" />
+            <span>New board</span>
+          </button>
+        </div>
+      </div>
+
+      <div className="flex flex-wrap items-center gap-2">
+        <button
+          type="button"
+          className="quiet-btn"
+          disabled={onMainLine}
+          onClick={() => setAnalysis((prev) => returnToMainLine(prev))}
+        >
+          <CornerUpLeft size={15} aria-hidden="true" />
+          <span>Back to main line</span>
+        </button>
+      </div>
+
+      <MoveTree
+        tree={analysis.tree}
+        currentId={analysis.currentId}
+        onSelect={(id) => setAnalysis((prev) => goToNode(prev, id))}
+        classifications={classifications}
+      />
+
+      <div className="border-t border-[var(--line)] pt-3">
+        <span className="eyebrow block">Current FEN</span>
+        <code className="mt-1 block break-all rounded bg-[var(--raised)] p-2 text-xs text-[var(--muted)]">
+          {fen}
+        </code>
+      </div>
+    </section>
+  );
+
+  // Before anything is loaded, Load a game leads the rail; afterwards analysis leads and it sits last.
+  const loadFirst = !hasLoadedGame && !drillState;
+  const analysisCards: { key: string; card: ReactNode }[] = [
+    { key: 'engine', card: engineCard },
+    { key: 'review', card: reviewCard },
+    { key: 'moves', card: movesCard },
+  ];
+  const railCards = loadFirst
+    ? [{ key: 'load', card: loadCard }, ...analysisCards]
+    : [...analysisCards, { key: 'load', card: loadCard }];
 
   return (
     <div className="grid gap-5">
@@ -478,8 +803,8 @@ export function AnalysisWorkspace({
       <div className="grid items-start gap-6 lg:grid-cols-[minmax(0,600px)_minmax(0,1fr)]">
         <div className="analysis-board-row">
           <EvaluationBar
-            score={topLine?.score ?? null}
-            sideToMove={sideToMove}
+            score={barEval?.score ?? null}
+            sideToMove={barEval?.sideToMove ?? sideToMove}
             orientation={orientation}
           />
           <ChessBoard
@@ -494,6 +819,9 @@ export function AnalysisWorkspace({
             soundEnabled={preferences.soundEnabled}
             enableKeyboardNavigation={!drillFen}
             showControls
+            showNavigation={!drillFen}
+            canGoBack={canGoBack}
+            canGoForward={canGoForward}
             onMove={drillFen ? handleDrillMove : handleBoardMove}
             onNavigate={handleNavigate}
             onOrientationChange={setOrientation}
@@ -511,250 +839,9 @@ export function AnalysisWorkspace({
           )}
         </div>
 
-        <div className="grid gap-4">
-          {drillState ? (
-            <RetryDrillPanel controller={retryDrill} />
-          ) : (
-            <GameReviewPanel
-              controller={gameReview}
-              canRun={mainLineMoveCount > 0}
-              onRun={handleRunReview}
-              onOpenSaved={showReview}
-              activeMove={activeReviewedMove}
-              retrySides={retrySides}
-              preferredRetrySide={preferredDrillSide}
-              onStartRetryDrill={(side) => {
-                if (gameReview.review) handleStartDrill(gameReview.review, side);
-              }}
-            />
-          )}
-
-          <section className="surface-card grid gap-3" aria-labelledby="engine-heading">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <div>
-                <span className="eyebrow">Stockfish 18 · lite WASM</span>
-                <h2 id="engine-heading" className="text-xl">
-                  Engine lines
-                </h2>
-              </div>
-              <div className="flex flex-wrap gap-2">
-                <button
-                  type="button"
-                  className="quiet-btn"
-                  aria-pressed={engineEnabled}
-                  disabled={!engine}
-                  onClick={() => setEngineEnabled((on) => !on)}
-                >
-                  <Cpu size={15} aria-hidden="true" />
-                  <span>Engine</span>
-                </button>
-                <button
-                  type="button"
-                  className="quiet-btn"
-                  aria-pressed={showBestMove}
-                  onClick={() => setShowBestMove((on) => !on)}
-                >
-                  <MoveUpRight size={15} aria-hidden="true" />
-                  <span>Best-move arrow</span>
-                </button>
-              </div>
-            </div>
-            <p className="text-xs text-[var(--muted)]" aria-live="polite">
-              {engineState.status === 'thinking' || engineState.status === 'done'
-                ? depth > 0
-                  ? `Depth ${depth}${engineState.status === 'done' ? ' · complete' : ''}`
-                  : 'Starting search…'
-                : ' '}
-            </p>
-            <EngineLines
-              fen={fen}
-              sideToMove={sideToMove}
-              lines={engineState.lines}
-              multiPv={ANALYSIS_MULTI_PV}
-              onPlayMove={handlePlayUci}
-              emptyMessage={engineMessage}
-            />
-          </section>
-
-          <section className="surface-card grid gap-3" aria-labelledby="moves-heading">
-            <div className="flex items-center justify-between gap-2">
-              <div>
-                <span className="eyebrow">Move List</span>
-                <h2 id="moves-heading" className="text-xl">
-                  Game &amp; variations
-                </h2>
-              </div>
-              <div className="flex flex-wrap gap-2">
-                <button type="button" className="quiet-btn" onClick={handleSpar}>
-                  <Swords size={15} aria-hidden="true" />
-                  <span>Spar vs. Bot</span>
-                </button>
-                <button type="button" className="quiet-btn" onClick={handleReset}>
-                  <RotateCcw size={15} aria-hidden="true" />
-                  <span>New board</span>
-                </button>
-              </div>
-            </div>
-
-            <div
-              className="flex flex-wrap items-center gap-2"
-              role="group"
-              aria-label="Move navigation"
-            >
-              <button
-                type="button"
-                className="quiet-btn"
-                aria-label="Go to start"
-                disabled={!canGoBack}
-                onClick={() => handleNavigate('start')}
-              >
-                <ChevronFirst size={16} aria-hidden="true" />
-              </button>
-              <button
-                type="button"
-                className="quiet-btn"
-                aria-label="Previous move"
-                disabled={!canGoBack}
-                onClick={() => handleNavigate('prev')}
-              >
-                <ChevronLeft size={16} aria-hidden="true" />
-              </button>
-              <button
-                type="button"
-                className="quiet-btn"
-                aria-label="Next move"
-                disabled={!canGoForward}
-                onClick={() => handleNavigate('next')}
-              >
-                <ChevronRight size={16} aria-hidden="true" />
-              </button>
-              <button
-                type="button"
-                className="quiet-btn"
-                aria-label="Go to end"
-                disabled={!canGoForward}
-                onClick={() => handleNavigate('end')}
-              >
-                <ChevronLast size={16} aria-hidden="true" />
-              </button>
-              <button
-                type="button"
-                className="quiet-btn"
-                disabled={onMainLine}
-                onClick={() => setAnalysis((prev) => returnToMainLine(prev))}
-              >
-                <CornerUpLeft size={15} aria-hidden="true" />
-                <span>Back to main line</span>
-              </button>
-            </div>
-
-            <MoveTree
-              tree={analysis.tree}
-              currentId={analysis.currentId}
-              onSelect={(id) => setAnalysis((prev) => goToNode(prev, id))}
-              classifications={classifications}
-            />
-
-            <div className="border-t border-[var(--line)] pt-3">
-              <span className="eyebrow block">Current FEN</span>
-              <code className="mt-1 block break-all rounded bg-[var(--raised)] p-2 text-xs text-[var(--muted)]">
-                {fen}
-              </code>
-            </div>
-          </section>
-
-          <section className="surface-card grid gap-3" aria-labelledby="load-heading">
-            <div>
-              <span className="eyebrow">Import</span>
-              <h2 id="load-heading" className="text-xl">
-                Load a game
-              </h2>
-            </div>
-            <div className="flex flex-wrap gap-2" role="tablist" aria-label="Game source">
-              <button
-                type="button"
-                role="tab"
-                id="loader-tab-paste"
-                className="quiet-btn"
-                aria-selected={loaderTab === 'paste'}
-                aria-controls="loader-panel-paste"
-                onClick={() => setLoaderTab('paste')}
-              >
-                <Upload size={15} aria-hidden="true" />
-                <span>Paste PGN / FEN</span>
-              </button>
-              <button
-                type="button"
-                role="tab"
-                id="loader-tab-import"
-                className="quiet-btn"
-                aria-selected={loaderTab === 'import'}
-                aria-controls="loader-panel-import"
-                onClick={() => setLoaderTab('import')}
-              >
-                <CloudDownload size={15} aria-hidden="true" />
-                <span>Import from Chess.com / Lichess</span>
-              </button>
-            </div>
-            <form
-              className="grid gap-3"
-              onSubmit={handleLoad}
-              hidden={loaderTab !== 'paste'}
-              role="tabpanel"
-              id="loader-panel-paste"
-              aria-labelledby="loader-tab-paste"
-            >
-              <label className="grid gap-1.5 text-sm">
-                <span className="text-[var(--muted)]">Paste a PGN game or a FEN position</span>
-                <textarea
-                  className="analysis-input"
-                  rows={5}
-                  value={inputText}
-                  spellCheck={false}
-                  aria-invalid={inputError ? true : undefined}
-                  aria-describedby={inputError ? 'analysis-input-error' : undefined}
-                  placeholder={
-                    '1. e4 e5 2. Nf3 Nc6 3. Bb5 a6 *\n— or —\nrnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq - 0 1'
-                  }
-                  onChange={(event) => setInputText(event.target.value)}
-                />
-              </label>
-              {inputError && (
-                <p id="analysis-input-error" role="alert" className="text-sm text-[var(--bad)]">
-                  {inputError}
-                </p>
-              )}
-              {!inputError && loadedLabel && (
-                <p role="status" className="text-sm text-[var(--good)]">
-                  {loadedLabel}
-                </p>
-              )}
-              <div>
-                <button type="submit" className="primary-btn">
-                  <Upload size={15} aria-hidden="true" />
-                  <span>Load</span>
-                </button>
-              </div>
-            </form>
-            <div
-              role="tabpanel"
-              id="loader-panel-import"
-              aria-labelledby="loader-tab-import"
-              hidden={loaderTab !== 'import'}
-            >
-              <GameImportPanel adapter={gameImportAdapter} onSelectGame={handleImportGame} />
-              {!inputError && loadedLabel && (
-                <p role="status" className="mt-3 text-sm text-[var(--good)]">
-                  {loadedLabel}
-                </p>
-              )}
-              {inputError && (
-                <p role="alert" className="mt-3 text-sm text-[var(--bad)]">
-                  {inputError}
-                </p>
-              )}
-            </div>
-          </section>
+        <div className="grid min-w-0 gap-4">
+          {/* One keyed list so reordering moves Load a game instead of remounting its import state. */}
+          {railCards.map(({ key, card }) => (card ? <Fragment key={key}>{card}</Fragment> : null))}
         </div>
       </div>
     </div>

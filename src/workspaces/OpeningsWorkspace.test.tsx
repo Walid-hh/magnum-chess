@@ -41,7 +41,7 @@ describe('Openings workspace', () => {
     );
   });
 
-  it('steps a Line in Learn Mode with the keyboard, records it learned, and hands off to Analysis', async () => {
+  it('navigates a Line in Learn Mode with the keyboard and board controls, records it learned, and hands off to Analysis', async () => {
     const user = userEvent.setup();
     render(<OpeningsWorkspace />);
 
@@ -54,7 +54,10 @@ describe('Openings workspace', () => {
     expect(explanation).toHaveTextContent('1. e4');
     expect(explanation).toHaveTextContent('Claims the centre and opens lines');
 
-    await user.keyboard('{ArrowDown}');
+    const toolbar = screen.getByRole('toolbar', { name: 'Board controls' });
+    const navigation = screen.getByRole('group', { name: 'Move navigation' });
+    expect(toolbar).toContainElement(navigation);
+    await user.click(within(navigation).getByRole('button', { name: 'Go to end' }));
     await waitFor(async () =>
       expect((await storage.getOpeningProgress('italian-game'))?.completedLineIds).toEqual([
         'giuoco-piano-c3-d4',
@@ -73,6 +76,24 @@ describe('Openings workspace', () => {
     });
   });
 
+  it('jumps to the end of the Model Game from the board controls', async () => {
+    const user = userEvent.setup();
+    render(<OpeningsWorkspace />);
+
+    const italian = screen.getByRole('article', { name: 'Italian Game' });
+    await user.click(within(italian).getByRole('button', { name: /open opening course/i }));
+    await user.click(screen.getByRole('button', { name: 'Model Game' }));
+
+    const toolbar = screen.getByRole('toolbar', { name: 'Board controls' });
+    const navigation = screen.getByRole('group', { name: 'Move navigation' });
+    expect(toolbar).toContainElement(navigation);
+    const end = within(navigation).getByRole('button', { name: 'Go to end' });
+    await user.click(end);
+
+    expect(screen.getByRole('region', { name: 'Move explanation' })).toHaveTextContent('20. Qf7#');
+    expect(end).toBeDisabled();
+  });
+
   it('switches a Black Opening Course into Drill Mode with the board oriented to Black', async () => {
     const user = userEvent.setup();
     render(<OpeningsWorkspace />);
@@ -81,6 +102,7 @@ describe('Openings workspace', () => {
     await user.click(within(caroKann).getByRole('button', { name: /open opening course/i }));
     await user.click(screen.getByRole('button', { name: 'Drill Mode' }));
 
+    expect(screen.queryByRole('group', { name: 'Move navigation' })).not.toBeInTheDocument();
     expect(
       screen.getByRole('region', { name: 'Caro-Kann Defense Drill Mode board' }),
     ).toHaveAttribute('data-orientation', 'black');

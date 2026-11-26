@@ -18,6 +18,7 @@ export {
   getAttemptResult,
   getHintShapes,
   getPuzzleHint,
+  getPuzzleHistoryPositions,
   playOpponentReply,
   recordPuzzleOutcome,
   requestHint,
@@ -27,6 +28,7 @@ export {
   type MoveVerdict,
   type PlayedPuzzleMove,
   type PuzzleHint,
+  type PuzzleHistoryPosition,
   type PuzzleSession,
   type PuzzleSessionStatus,
 } from './puzzleSession';

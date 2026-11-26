@@ -1,12 +1,13 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { ArrowRight, Lightbulb, RotateCcw, Search, SkipForward } from 'lucide-react';
-import { ChessBoard, type BoardMoveEvent } from '../components/board';
+import { ChessBoard, type BoardMoveEvent, type NavigationDirection } from '../components/board';
 import { movesToPgn } from '../bots/pgn';
 import { SKILL_LEVELS, type BoardOrientation, type SkillLevel } from '../domain';
 import {
   getAttemptResult,
   getHintShapes,
   getPuzzleHint,
+  getPuzzleHistoryPositions,
   MIXED_FILTER,
   PUZZLE_THEME_INFO,
   PUZZLE_THEMES,
@@ -22,6 +23,8 @@ const HINT_BUTTON_LABELS: readonly string[] = ['Hint: Concept', 'Hint: Piece', '
 function sideLabel(session: PuzzleSession): string {
   return session.playerColor === 'white' ? 'White' : 'Black';
 }
+
+const NO_SHAPES = { arrows: [], highlights: [] };
 
 function feedbackFor(session: PuzzleSession, showingWrongMove: boolean) {
   if (session.status === 'solved') {
@@ -75,6 +78,35 @@ export function PuzzlesWorkspace() {
   const shapes = useMemo(
     () => (hint ? getHintShapes(hint) : { arrows: [], highlights: [] }),
     [hint],
+  );
+
+  // Review Ply is local and non-mutating; it belongs to the session it was set
+  // on, so any new move, opponent reply, Retry or Next Puzzle snaps back to live.
+  const [review, setReview] = useState<{ session: PuzzleSession; ply: number } | null>(null);
+  const reviewPly = session && review?.session === session ? review.ply : null;
+  const isViewingLive = reviewPly === null;
+  const positions = useMemo(
+    () => (session && !isViewingLive ? getPuzzleHistoryPositions(session) : null),
+    [session, isViewingLive],
+  );
+  const totalPlies = session?.history.length ?? 0;
+  const shownPly = reviewPly ?? totalPlies;
+  const reviewPosition = positions && reviewPly !== null ? positions[reviewPly] : null;
+
+  const onNavigate = useCallback(
+    (direction: NavigationDirection) => {
+      if (!session) return;
+      const target =
+        direction === 'start'
+          ? 0
+          : direction === 'prev'
+            ? Math.max(0, shownPly - 1)
+            : direction === 'next'
+              ? shownPly + 1
+              : totalPlies;
+      setReview(target >= totalPlies ? null : { session, ply: target });
+    },
+    [session, shownPly, totalPlies],
   );
 
   const showingWrongMove = Boolean(session && trainer.displayFen !== session.fen);
@@ -175,19 +207,24 @@ export function PuzzlesWorkspace() {
         <div className="grid items-start gap-6 lg:grid-cols-[minmax(0,560px)_minmax(0,1fr)]">
           <div className="grid gap-2">
             <ChessBoard
-              fen={trainer.displayFen ?? session.fen}
+              fen={reviewPosition?.fen ?? trainer.displayFen ?? session.fen}
               orientation={boardOrientation ?? session.playerColor}
               onOrientationChange={(orientation) =>
                 setFlip({ puzzleId: session.puzzle.id, orientation })
               }
-              interactive={session.status === 'playing' && !showingWrongMove}
-              allowedColor={session.playerColor}
-              lastMove={session.lastMove ?? undefined}
-              arrows={shapes.arrows}
-              highlights={shapes.highlights}
+              interactive={session.status === 'playing' && !showingWrongMove && isViewingLive}
+              allowedColor={isViewingLive ? session.playerColor : 'none'}
+              lastMove={reviewPosition ? reviewPosition.lastMove : (session.lastMove ?? undefined)}
+              arrows={(isViewingLive ? shapes : NO_SHAPES).arrows}
+              highlights={(isViewingLive ? shapes : NO_SHAPES).highlights}
               showCoordinates={preferences.showCoordinates}
               soundEnabled={preferences.soundEnabled}
               showControls
+              showNavigation
+              enableKeyboardNavigation
+              canGoBack={shownPly > 0}
+              canGoForward={!isViewingLive}
+              onNavigate={onNavigate}
               ariaLabel="Puzzle board"
               onMove={(move: BoardMoveEvent) => trainer.submitMove(move.uci, move.fen)}
               onToggleCoordinates={(next) => void setShowCoordinates(next)}
