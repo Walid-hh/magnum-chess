@@ -1,11 +1,13 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { BookmarkCheck } from 'lucide-react';
+import { MiniBoard } from '../components/board';
 import { SKILL_LEVELS, type OpeningProgress, type Side, type SkillLevel } from '../domain';
 import {
   DEFAULT_CATALOG_FILTER,
   markLineLearned,
   openingCatalog,
   recordDrillCompletion,
+  recordQuizMastery,
   toggleCourseBookmark,
   type DrillSession,
   type OpeningCatalogFilter,
@@ -25,6 +27,7 @@ const SIDE_OPTIONS: Array<{ value: Side | 'all'; label: string }> = [
 export function OpeningsWorkspace() {
   const [filter, setFilter] = useState<OpeningCatalogFilter>(DEFAULT_CATALOG_FILTER);
   const [progress, setProgress] = useState<Record<string, OpeningProgress>>({});
+  const [quizSaveFailures, setQuizSaveFailures] = useState<ReadonlySet<string>>(new Set());
   const handoff = useAppStore((s) => s.handoff);
   const clearHandoff = useAppStore((s) => s.clearHandoff);
   const [selectedCourseId, setSelectedCourseId] = useState<string | null>(null);
@@ -88,6 +91,17 @@ export function OpeningsWorkspace() {
     [persist],
   );
 
+  const handleQuizMastered = useCallback(
+    async (courseId: string, questionIds: string[]) => {
+      try {
+        storeProgress(await recordQuizMastery(getStorageRepository(), courseId, questionIds));
+      } catch {
+        setQuizSaveFailures((previous) => new Set(previous).add(courseId));
+      }
+    },
+    [storeProgress],
+  );
+
   const bookmarkedIds = useMemo(
     () =>
       new Set(
@@ -105,10 +119,12 @@ export function OpeningsWorkspace() {
         key={selectedCourse.id}
         course={selectedCourse}
         progress={progress[selectedCourse.id]}
+        quizSaveFailed={quizSaveFailures.has(selectedCourse.id)}
         onBack={() => setSelectedCourseId(null)}
         onToggleBookmark={() => void handleToggleBookmark(selectedCourse.id)}
         onLineLearned={(lineId) => void handleLineLearned(selectedCourse.id, lineId)}
         onDrillCompleted={(session) => void handleDrillCompleted(session)}
+        onQuizMastered={(ids) => void handleQuizMastered(selectedCourse.id, ids)}
       />
     );
   }
@@ -208,9 +224,23 @@ function CourseCard({ course, progress, onOpen, onToggleBookmark }: CourseCardPr
     progress?.completedLineIds.includes(line.id),
   ).length;
   const drilled = course.lines.filter((line) => progress?.drilledLineIds.includes(line.id)).length;
+  const quizTotal = course.quiz?.length ?? 0;
+  const quizIds = new Set(course.quiz?.map((question) => question.id));
+  const mastered = (progress?.masteredQuizQuestionIds ?? []).filter((id) => quizIds.has(id)).length;
   return (
     <article className="surface-card grid content-between gap-3" aria-label={course.name}>
-      <div className="grid gap-2">
+      <div className="grid gap-3">
+        {course.thumbnail && (
+          <figure className="course-thumbnail">
+            <MiniBoard
+              fen={course.thumbnail.fen}
+              orientation={course.side}
+              lastMove={course.thumbnail.lastMove}
+              ariaLabel={`${course.name} defining position: ${course.thumbnail.caption}`}
+            />
+            <figcaption>{course.thumbnail.caption}</figcaption>
+          </figure>
+        )}
         <div className="flex items-start justify-between gap-2">
           <CourseTags course={course} />
           <BookmarkButton
@@ -226,10 +256,15 @@ function CourseCard({ course, progress, onOpen, onToggleBookmark }: CourseCardPr
           drilled · Model Game: {course.modelGame.title}
         </p>
       </div>
-      <div>
+      <div className="flex flex-wrap items-center justify-between gap-2">
         <button type="button" className="primary-btn" onClick={onOpen}>
           Open Opening Course →
         </button>
+        {quizTotal > 0 && mastered > 0 && (
+          <span className="move-badge">
+            Quiz: {mastered} / {quizTotal}
+          </span>
+        )}
       </div>
     </article>
   );

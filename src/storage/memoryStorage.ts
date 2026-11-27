@@ -1,6 +1,7 @@
 import {
   DEFAULT_PUZZLE_STATS,
   DEFAULT_USER_PREFERENCES,
+  type CheckmateProgress,
   type GameReviewRecord,
   type OpeningProgress,
   type PuzzleAttemptOutcome,
@@ -9,7 +10,9 @@ import {
 } from '../domain';
 import {
   applyPuzzleAttempt,
+  emptyCheckmateProgress,
   emptyOpeningProgress,
+  normalizeCheckmateProgress,
   normalizePreferences,
   normalizePuzzleStats,
 } from './normalize';
@@ -23,6 +26,7 @@ export interface MemoryStorageInitialState {
   preferences?: Partial<UserPreferences>;
   gameReviews?: GameReviewRecord[];
   openingProgress?: OpeningProgress[];
+  checkmateProgress?: CheckmateProgress[];
   puzzleStats?: Partial<PuzzleStats>;
 }
 
@@ -38,6 +42,13 @@ export function createMemoryStorage(initial: MemoryStorageInitialState = {}): St
 
   const openingProgress = new Map<string, OpeningProgress>(
     (initial.openingProgress ?? []).map((item) => [item.courseId, clone(item)]),
+  );
+
+  const checkmateProgress = new Map<string, CheckmateProgress>(
+    (initial.checkmateProgress ?? [])
+      .map((item) => normalizeCheckmateProgress(item))
+      .filter((item): item is CheckmateProgress => item !== null)
+      .map((item) => [item.patternId, item]),
   );
 
   let puzzleStats: PuzzleStats = normalizePuzzleStats({
@@ -94,6 +105,32 @@ export function createMemoryStorage(initial: MemoryStorageInitialState = {}): St
       const next = updater(current);
       if (next !== current) {
         openingProgress.set(courseId, clone(next));
+      }
+      return clone(next);
+    },
+
+    async listCheckmateProgress() {
+      return [...checkmateProgress.values()].map(clone);
+    },
+
+    async getCheckmateProgress(patternId) {
+      const found = checkmateProgress.get(patternId);
+      return found ? clone(found) : null;
+    },
+
+    async saveCheckmateProgress(progress) {
+      checkmateProgress.set(progress.patternId, clone(progress));
+    },
+
+    async updateCheckmateProgress(patternId, updater) {
+      // Synchronous read-modify-write: no other call can interleave between get and set.
+      const stored = checkmateProgress.get(patternId);
+      const current = stored ? clone(stored) : emptyCheckmateProgress(patternId);
+      const next = updater(current);
+      if (next !== current) {
+        const pinned = next.patternId === patternId ? next : { ...next, patternId };
+        checkmateProgress.set(patternId, clone(pinned));
+        return clone(pinned);
       }
       return clone(next);
     },

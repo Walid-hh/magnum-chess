@@ -1,6 +1,13 @@
 import type { Key } from 'chessground/types';
 
-export const WORKSPACE_IDS = ['training-hub', 'analysis', 'openings', 'puzzles', 'bots'] as const;
+export const WORKSPACE_IDS = [
+  'training-hub',
+  'analysis',
+  'openings',
+  'checkmates',
+  'puzzles',
+  'bots',
+] as const;
 
 export type WorkspaceId = (typeof WORKSPACE_IDS)[number];
 
@@ -45,6 +52,8 @@ export interface BoardSquareHighlight {
 export interface UserPreferences {
   theme: ThemeMode;
   showCoordinates: boolean;
+  /** Per-square algebraic labels on the board, independent of `showCoordinates`. */
+  showSquareCoordinates: boolean;
   soundEnabled: boolean;
   defaultBoardOrientation: BoardOrientation;
 }
@@ -52,6 +61,7 @@ export interface UserPreferences {
 export const DEFAULT_USER_PREFERENCES: UserPreferences = {
   theme: 'dark',
   showCoordinates: true,
+  showSquareCoordinates: false,
   soundEnabled: true,
   defaultBoardOrientation: 'white',
 };
@@ -94,6 +104,18 @@ export interface OpeningProgress {
   bookmarked: boolean;
   completedLineIds: string[];
   drilledLineIds: string[];
+  /** Opening Move Quiz question IDs answered correctly at least once. */
+  masteredQuizQuestionIds: string[];
+  lastStudiedAt?: string;
+}
+
+export interface CheckmateProgress {
+  patternId: string;
+  bookmarked: boolean;
+  /** The Learn Mode walkthrough has reached the checkmate move. */
+  learned: boolean;
+  /** Drill Mode exercise IDs solved at least once. */
+  drilledExerciseIds: string[];
   lastStudiedAt?: string;
 }
 
@@ -140,6 +162,8 @@ export interface CrossModeHandoff {
   startRetryDrill?: Side | 'both';
   /** Opening Course to open directly in the Openings workspace. */
   courseId?: string;
+  /** Checkmate Pattern to open directly in the Checkmate Patterns workspace. */
+  patternId?: string;
   /** Bot to pre-select in the Bots workspace. */
   botId?: string;
   /** Puzzle pack to load in the Puzzles workspace. */

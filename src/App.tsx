@@ -3,6 +3,7 @@ import { AppShell } from './components/layout/AppShell';
 import { parseWorkspaceFromHash, useAppStore } from './store/useAppStore';
 import { AnalysisWorkspace } from './workspaces/AnalysisWorkspace';
 import { BotsWorkspace } from './workspaces/BotsWorkspace';
+import { CheckmatesWorkspace } from './workspaces/CheckmatesWorkspace';
 import { OpeningsWorkspace } from './workspaces/OpeningsWorkspace';
 import { PuzzlesWorkspace } from './workspaces/PuzzlesWorkspace';
 import { TrainingHubWorkspace } from './workspaces/TrainingHubWorkspace';
@@ -29,6 +30,7 @@ export function App() {
       {activeWorkspace === 'training-hub' && <TrainingHubWorkspace />}
       {activeWorkspace === 'analysis' && <AnalysisWorkspace />}
       {activeWorkspace === 'openings' && <OpeningsWorkspace />}
+      {activeWorkspace === 'checkmates' && <CheckmatesWorkspace />}
       {activeWorkspace === 'puzzles' && <PuzzlesWorkspace />}
       {activeWorkspace === 'bots' && <BotsWorkspace />}
     </AppShell>

@@ -23,16 +23,20 @@ The overarching strategic ideas, typical pawn structures, and middlegame goals b
 _Avoid_: Strategy summary, Overview
 
 **Model Game**:
-A notable historical or master-level game included in an Opening Course to demonstrate the opening's Plan in practice.
+A notable historical or master-level game included in an Opening Course or Checkmate Pattern to demonstrate its Plan or mating mechanism in practice.
 _Avoid_: Example game, Sample game
 
 **Learn Mode**:
-The guided study view of an Opening Course where the player steps through a Line's move-by-move explanations, board arrows, Plan, and Model Game.
+The guided study view of an Opening Course or Checkmate Pattern where the player steps through annotated moves, board arrows, strategic or tactical explanations, and a Model Game.
 _Avoid_: Study mode, Tutorial
 
 **Drill Mode**:
-The active-recall practice view of an Opening Course where the app plays the opponent's moves and prompts the player to play their side's moves from memory.
+The active-recall practice view of an Opening Course or Checkmate Pattern where the player executes the target moves or checkmate sequence on the board against opponent replies.
 _Avoid_: Quiz mode, Practice mode
+
+**Opening Move Quiz**:
+A 4-choice multiple-choice mode in an Opening Course that displays a key move from the opening and asks the player to identify the strategic or tactical idea behind it.
+_Avoid_: Trivia, Concept test, Drill quiz
 
 ### Game Analysis & Sparring
 
@@ -59,15 +63,25 @@ A tactical position with a forced winning or saving move sequence, tagged by tac
 _Avoid_: Problem, Exercise
 
 **Hint Ladder**:
-The 3-tier progressive hint sequence in Puzzle Mode (Concept → Piece → Move) that guides the player without immediately spoiling the solution.
+The 3-tier progressive hint sequence (Concept → Piece → Move) used in Puzzle Mode and Checkmate Pattern Drill Mode to guide the player without immediately spoiling the solution.
 _Avoid_: Clue system, Assist
+
+### Checkmate Pattern Training
+
+**Checkmate Catalog**:
+The curated collection of Checkmate Patterns shipped with the application, organized by mating category and target Skill Level.
+_Avoid_: Mate Library, Pattern List
+
+**Checkmate Pattern**:
+A named, recurring checkmate geometry and mechanism containing its tactical explanation (how and why it works, plus defense), an annotated walkthrough, optional Model Game, and playable practice positions.
+_Avoid_: Mate Course, Mating Motif, Checkmate Guide
 
 ### Cross-Cutting
 
 **Skill Level**:
-A coarse proficiency tier (Beginner, Intermediate, Advanced) attached to Opening Courses, Puzzles, and Bots to match training content to the player.
+A coarse proficiency tier (Beginner, Intermediate, Advanced) attached to Opening Courses, Checkmate Patterns, Puzzles, and Bots to match training content to the player.
 _Avoid_: Difficulty, Rank, Elo tier
 
 **Training Hub**:
-The landing workspace summarizing local progress across Opening Courses, Puzzles, recent Game Reviews, and quick-launch Bot sparring.
+The landing workspace summarizing local progress across Opening Courses, Checkmate Patterns, Puzzles, recent Game Reviews, and quick-launch Bot sparring.
 _Avoid_: Dashboard, Home page

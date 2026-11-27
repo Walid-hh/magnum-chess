@@ -1,4 +1,4 @@
-import { render, screen, waitFor } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { App } from './App';
@@ -14,7 +14,7 @@ describe('App shell, navigation, and theme persistence', () => {
     resetAppStoreForTests();
   });
 
-  it('boots on Training Hub in dark mode and switches cleanly across all five workspaces', async () => {
+  it('boots on Training Hub in dark mode and switches cleanly across existing workspaces', async () => {
     const user = userEvent.setup();
     render(<App />);
 
@@ -37,6 +37,33 @@ describe('App shell, navigation, and theme persistence', () => {
       expect(button).toHaveAttribute('aria-current', 'page');
       expect(screen.getByRole('heading', { level: 1, name: item.heading })).toBeInTheDocument();
     }
+  });
+
+  it('opens Checkmate Patterns through the sixth sidebar button', async () => {
+    const user = userEvent.setup();
+    render(<App />);
+
+    const nav = within(screen.getByRole('navigation', { name: 'Workspaces' }));
+    const checkmates = nav.getByRole('button', { name: 'Checkmate Patterns' });
+    expect(nav.getAllByRole('button')[5]).toBe(checkmates);
+    await user.click(checkmates);
+
+    expect(checkmates).toHaveAttribute('aria-current', 'page');
+    expect(window.location.hash).toBe('#/checkmates');
+    expect(
+      screen.getByRole('heading', { level: 1, name: /checkmate (patterns|catalog)/i }),
+    ).toBeVisible();
+  });
+
+  it('switches to Checkmate Patterns on a #/checkmates hash change', async () => {
+    render(<App />);
+    expect(screen.getByRole('heading', { level: 1, name: 'Training Hub' })).toBeVisible();
+
+    window.history.replaceState(null, '', '#/checkmates');
+    fireEvent(window, new HashChangeEvent('hashchange'));
+    expect(
+      await screen.findByRole('heading', { level: 1, name: /checkmate (patterns|catalog)/i }),
+    ).toBeVisible();
   });
 
   it('toggles light theme and persists the updated preference through StorageRepository', async () => {

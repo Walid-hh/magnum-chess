@@ -1,5 +1,6 @@
 import {
   DEFAULT_PUZZLE_STATS,
+  type CheckmateProgress,
   type GameReviewRecord,
   type OpeningProgress,
   DEFAULT_USER_PREFERENCES,
@@ -22,6 +23,10 @@ export function normalizePreferences(raw: unknown): UserPreferences {
       typeof input.showCoordinates === 'boolean'
         ? input.showCoordinates
         : DEFAULT_USER_PREFERENCES.showCoordinates,
+    showSquareCoordinates:
+      typeof input.showSquareCoordinates === 'boolean'
+        ? input.showSquareCoordinates
+        : DEFAULT_USER_PREFERENCES.showSquareCoordinates,
     soundEnabled:
       typeof input.soundEnabled === 'boolean'
         ? input.soundEnabled
@@ -112,7 +117,13 @@ const stringArray = (value: unknown): string[] =>
   Array.isArray(value) ? value.filter((item): item is string => typeof item === 'string') : [];
 
 export function emptyOpeningProgress(courseId: string): OpeningProgress {
-  return { courseId, bookmarked: false, completedLineIds: [], drilledLineIds: [] };
+  return {
+    courseId,
+    bookmarked: false,
+    completedLineIds: [],
+    drilledLineIds: [],
+    masteredQuizQuestionIds: [],
+  };
 }
 
 /** Fill defaults for Opening Course progress read back from browser storage. */
@@ -130,6 +141,38 @@ export function normalizeOpeningProgress(raw: unknown, courseId?: string): Openi
     bookmarked: input.bookmarked === true,
     completedLineIds: stringArray(input.completedLineIds),
     drilledLineIds: stringArray(input.drilledLineIds),
+    masteredQuizQuestionIds: [...new Set(stringArray(input.masteredQuizQuestionIds))],
+    ...(typeof input.lastStudiedAt === 'string' ? { lastStudiedAt: input.lastStudiedAt } : {}),
+  };
+}
+
+export function emptyCheckmateProgress(patternId: string): CheckmateProgress {
+  return {
+    patternId,
+    bookmarked: false,
+    learned: false,
+    drilledExerciseIds: [],
+  };
+}
+
+/** Fill defaults for Checkmate Pattern progress read back from browser storage. */
+export function normalizeCheckmateProgress(
+  raw: unknown,
+  patternId?: string,
+): CheckmateProgress | null {
+  if (!raw || typeof raw !== 'object') {
+    return null;
+  }
+  const input = raw as Record<string, unknown>;
+  const id = typeof input.patternId === 'string' ? input.patternId : patternId;
+  if (!id) {
+    return null;
+  }
+  return {
+    patternId: id,
+    bookmarked: input.bookmarked === true,
+    learned: input.learned === true,
+    drilledExerciseIds: [...new Set(stringArray(input.drilledExerciseIds))],
     ...(typeof input.lastStudiedAt === 'string' ? { lastStudiedAt: input.lastStudiedAt } : {}),
   };
 }

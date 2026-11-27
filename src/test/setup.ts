@@ -1,6 +1,22 @@
 import '@testing-library/jest-dom/vitest';
 import 'fake-indexeddb/auto';
 
+if (
+  typeof HTMLMediaElement !== 'undefined' &&
+  HTMLMediaElement.prototype.play.toString().includes('esValue[implSymbol].play()')
+) {
+  // Check the implementation behind jsdom's generated wrapper before replacing it.
+  const audio = document.createElement('audio');
+  const impl = Object.getOwnPropertySymbols(audio).find((symbol) => symbol.description === 'impl');
+  const play = impl && Reflect.get(audio, impl)?.play;
+  if (
+    typeof play === 'function' &&
+    play.toString().includes('notImplemented("HTMLMediaElement.prototype.play"')
+  ) {
+    HTMLMediaElement.prototype.play = () => Promise.resolve();
+  }
+}
+
 function createPolyfillStorage(): Storage {
   const store = new Map<string, string>();
   return {

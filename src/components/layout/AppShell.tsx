@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react';
-import { BookOpen, Bot, Compass, Moon, Puzzle, SearchCheck, Sun } from 'lucide-react';
+import { BookOpen, Bot, Compass, Crown, Moon, Puzzle, SearchCheck, Sun } from 'lucide-react';
 import type { WorkspaceId } from '../../domain';
 import { useAppStore } from '../../store/useAppStore';
 
@@ -15,6 +15,7 @@ const NAV_ITEMS: NavItem[] = [
   { id: 'openings', label: 'Openings', icon: BookOpen },
   { id: 'puzzles', label: 'Puzzles', icon: Puzzle },
   { id: 'bots', label: 'Bots', icon: Bot },
+  { id: 'checkmates', label: 'Checkmate Patterns', icon: Crown },
 ];
 
 export interface AppShellProps {

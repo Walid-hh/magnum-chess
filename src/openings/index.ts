@@ -2,12 +2,26 @@ export type {
   GameResult,
   ModelGame,
   ModelGameMove,
+  MoveBadge,
   OpeningCourse,
+  OpeningHistory,
   OpeningLine,
   OpeningMoveStep,
   OpeningPlan,
+  OpeningQuizQuestion,
+  OpeningThumbnail,
 } from './types';
-export { arrows, highlights, modelGameMoves, step, type ModelGameAnnotation } from './authoring';
+export {
+  arrows,
+  courseThumbnail,
+  highlights,
+  modelGameMoves,
+  MOVE_BADGE_LABELS,
+  moveSequenceCaption,
+  step,
+  type ModelGameAnnotation,
+  type StepNotes,
+} from './authoring';
 export {
   createOpeningCatalog,
   openingCatalog,
@@ -34,8 +48,21 @@ export {
   emptyOpeningProgress,
   markLineDrilled,
   markLineLearned,
+  recordQuizMastery,
   toggleCourseBookmark,
 } from './progress';
+export {
+  createQuizSession,
+  nextQuizQuestion,
+  restartQuizSession,
+  submitQuizAnswer,
+  type QuizAnswer,
+  type QuizItem,
+  type QuizLineFilter,
+  type QuizRng,
+  type QuizSession,
+  type QuizSessionOptions,
+} from './quizSession';
 export {
   createDrillSession,
   getDrillView,

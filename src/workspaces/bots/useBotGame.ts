@@ -13,6 +13,9 @@ import {
   type MoveSubmission,
   type StartBotSessionOptions,
 } from '../../bots';
+import { soundKindFromSan } from '../../components/board/boardLogic';
+import { playChessSound } from '../../lib/sound';
+import { useAppStore } from '../../store/useAppStore';
 
 export interface BotHint {
   fen: string;
@@ -54,6 +57,9 @@ export function useBotGame(engine: BotEngine | null): BotGame {
         if (cancelled) return;
         const next = uci ? applyBotMove(session, uci) : null;
         if (next) {
+          // Read at arrival so muting mid-search applies without restarting the search.
+          const { soundEnabled } = useAppStore.getState().preferences;
+          playChessSound(soundKindFromSan(next.moves.at(-1)?.san ?? ''), soundEnabled);
           setSession(next);
         } else {
           setError(`${session.bot.name} could not find a move.`);

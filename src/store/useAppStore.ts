@@ -37,6 +37,7 @@ export interface AppStoreState {
   updatePreferences: (patch: Partial<UserPreferences>) => Promise<void>;
   toggleTheme: () => Promise<void>;
   setShowCoordinates: (show: boolean) => Promise<void>;
+  setShowSquareCoordinates: (show: boolean) => Promise<void>;
   setSoundEnabled: (enabled: boolean) => Promise<void>;
   setDefaultBoardOrientation: (orientation: BoardOrientation) => Promise<void>;
   setHandoff: (handoff: CrossModeHandoff) => void;
@@ -106,6 +107,10 @@ export const useAppStore = create<AppStoreState>((set, get) => ({
 
   async setShowCoordinates(show) {
     await get().updatePreferences({ showCoordinates: show });
+  },
+
+  async setShowSquareCoordinates(show) {
+    await get().updatePreferences({ showSquareCoordinates: show });
   },
 
   async setSoundEnabled(enabled) {

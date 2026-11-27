@@ -1,5 +1,13 @@
 import { getBotProfile, type BotProfile } from '../bots';
-import type { GameReviewRecord, OpeningProgress, PuzzleStats, Side, SkillLevel } from '../domain';
+import { checkmateCatalog, type CheckmateCatalog } from '../checkmates';
+import type {
+  CheckmateProgress,
+  GameReviewRecord,
+  OpeningProgress,
+  PuzzleStats,
+  Side,
+  SkillLevel,
+} from '../domain';
 import { openingCatalog, type OpeningCatalog } from '../openings';
 import { filterPuzzles, PUZZLE_THEME_INFO, type PuzzlePack, type PuzzleTheme } from '../puzzles';
 import { extractRetryDrillMoments, type RetryDrillSide } from '../review';
@@ -27,6 +35,32 @@ export interface OpeningCoursesSummary {
   bookmarked: CourseProgressSummary[];
   /** Courses with at least one Line learned or drilled but not every Line drilled, most recently studied first. */
   inProgress: CourseProgressSummary[];
+}
+
+/** Progress on one Checkmate Pattern, counted against the exercises the pattern actually ships. */
+export interface CheckmatePatternProgressSummary {
+  patternId: string;
+  name: string;
+  skillLevel: SkillLevel;
+  totalDrills: number;
+  completedDrills: number;
+  learned: boolean;
+  /** Every Drill Mode exercise of the pattern is solved. */
+  drilled: boolean;
+  bookmarked: boolean;
+  lastStudiedAt?: string;
+}
+
+export interface CheckmatePatternsSummary {
+  totalPatterns: number;
+  learnedPatterns: number;
+  drilledPatterns: number;
+  completedDrills: number;
+  totalDrills: number;
+  /** Bookmarked Checkmate Patterns, in Checkmate Catalog order. */
+  bookmarked: CheckmatePatternProgressSummary[];
+  /** Patterns learned or partly drilled but not fully drilled, most recently studied first. */
+  inProgress: CheckmatePatternProgressSummary[];
 }
 
 export interface PuzzleQuickLaunch {
@@ -71,6 +105,7 @@ export interface RecentGameReviewSummary {
 
 export interface TrainingHubProgress {
   openings: OpeningCoursesSummary;
+  checkmates: CheckmatePatternsSummary;
   puzzles: PuzzlesSummary;
   recentReviews: RecentGameReviewSummary[];
   bots: BotProfile[];
@@ -78,6 +113,7 @@ export interface TrainingHubProgress {
 
 export interface TrainingHubProgressInput {
   openingProgress: readonly OpeningProgress[];
+  checkmateProgress: readonly CheckmateProgress[];
   puzzleStats: PuzzleStats;
   reviews: readonly GameReviewRecord[];
 }
@@ -124,6 +160,41 @@ function summarizeOpeningCourses(
     bookmarked: courses.filter((c) => c.bookmarked),
     inProgress: courses
       .filter((c) => (c.learnedLines > 0 || c.drilledLines > 0) && c.drilledLines < c.totalLines)
+      .sort((a, b) => (b.lastStudiedAt ?? '').localeCompare(a.lastStudiedAt ?? '')),
+  };
+}
+
+function summarizeCheckmatePatterns(
+  progress: readonly CheckmateProgress[],
+  catalog: CheckmateCatalog,
+): CheckmatePatternsSummary {
+  const byId = new Map(progress.map((item) => [item.patternId, item]));
+  const patterns = catalog.list().map((pattern): CheckmatePatternProgressSummary => {
+    const item = byId.get(pattern.id);
+    const solved = new Set(item?.drilledExerciseIds);
+    const completedDrills = pattern.drill.filter(({ id }) => solved.has(id)).length;
+    return {
+      patternId: pattern.id,
+      name: pattern.name,
+      skillLevel: pattern.skillLevel,
+      totalDrills: pattern.drill.length,
+      completedDrills,
+      learned: item?.learned ?? false,
+      drilled: pattern.drill.length > 0 && completedDrills === pattern.drill.length,
+      bookmarked: item?.bookmarked ?? false,
+      ...(item?.lastStudiedAt ? { lastStudiedAt: item.lastStudiedAt } : {}),
+    };
+  });
+
+  return {
+    totalPatterns: patterns.length,
+    learnedPatterns: patterns.filter((p) => p.learned).length,
+    drilledPatterns: patterns.filter((p) => p.drilled).length,
+    completedDrills: patterns.reduce((total, p) => total + p.completedDrills, 0),
+    totalDrills: patterns.reduce((total, p) => total + p.totalDrills, 0),
+    bookmarked: patterns.filter((p) => p.bookmarked),
+    inProgress: patterns
+      .filter((p) => (p.learned || p.completedDrills > 0) && !p.drilled)
       .sort((a, b) => (b.lastStudiedAt ?? '').localeCompare(a.lastStudiedAt ?? '')),
   };
 }
@@ -185,13 +256,15 @@ function summarizeReview(review: GameReviewRecord): RecentGameReviewSummary {
   };
 }
 
-/** Pure aggregation of stored local progress into the four Training Hub cards. */
+/** Pure aggregation of stored local progress into the Training Hub cards. */
 export function summarizeTrainingHubProgress(
   input: TrainingHubProgressInput,
   catalog: OpeningCatalog = openingCatalog,
+  checkmates: CheckmateCatalog = checkmateCatalog,
 ): TrainingHubProgress {
   return {
     openings: summarizeOpeningCourses(input.openingProgress, catalog),
+    checkmates: summarizeCheckmatePatterns(input.checkmateProgress, checkmates),
     puzzles: summarizePuzzles(input.puzzleStats),
     recentReviews: [...input.reviews]
       .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))
@@ -205,10 +278,16 @@ export function summarizeTrainingHubProgress(
 export async function loadTrainingHubProgress(
   storage: StorageRepository,
 ): Promise<TrainingHubProgress> {
-  const [openingProgress, puzzleStats, reviews] = await Promise.all([
+  const [openingProgress, checkmateProgress, puzzleStats, reviews] = await Promise.all([
     storage.listOpeningProgress(),
+    storage.listCheckmateProgress(),
     storage.getPuzzleStats(),
     storage.listGameReviews(),
   ]);
-  return summarizeTrainingHubProgress({ openingProgress, puzzleStats, reviews });
+  return summarizeTrainingHubProgress({
+    openingProgress,
+    checkmateProgress,
+    puzzleStats,
+    reviews,
+  });
 }

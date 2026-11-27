@@ -48,3 +48,18 @@ export function markLineDrilled(
         },
   );
 }
+
+/** Adds correctly answered Opening Move Quiz questions to the course's mastered set. Idempotent union. */
+export function recordQuizMastery(
+  storage: StorageRepository,
+  courseId: string,
+  newlyMasteredIds: readonly string[],
+): Promise<OpeningProgress> {
+  return storage.updateOpeningProgress(courseId, (current) => ({
+    ...current,
+    masteredQuizQuestionIds: [
+      ...new Set([...current.masteredQuizQuestionIds, ...newlyMasteredIds]),
+    ],
+    lastStudiedAt: new Date().toISOString(),
+  }));
+}

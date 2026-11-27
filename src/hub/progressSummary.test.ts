@@ -33,6 +33,7 @@ describe('Training Hub progress summary', () => {
           // A Line id no longer in the course must not count.
           completedLineIds: ['giuoco-piano-c3-d4', 'retired-line'],
           drilledLineIds: ['giuoco-piano-c3-d4'],
+          masteredQuizQuestionIds: [],
           lastStudiedAt: '2026-03-01T00:00:00.000Z',
         },
         {
@@ -40,6 +41,7 @@ describe('Training Hub progress summary', () => {
           bookmarked: false,
           completedLineIds: ['lasker-defence'],
           drilledLineIds: [],
+          masteredQuizQuestionIds: [],
           lastStudiedAt: '2026-04-01T00:00:00.000Z',
         },
         {
@@ -48,6 +50,7 @@ describe('Training Hub progress summary', () => {
           bookmarked: true,
           completedLineIds: [],
           drilledLineIds: ['full-gambit-bb4', 'schlechter-defence', 'declined-3-d5'],
+          masteredQuizQuestionIds: [],
         },
       ],
     });
@@ -71,6 +74,41 @@ describe('Training Hub progress summary', () => {
       { courseId: 'evans-gambit', learnedLines: 1, drilledLines: 0, totalLines: 4 },
       { courseId: 'italian-game', learnedLines: 1, drilledLines: 1, totalLines: 3 },
     ]);
+  });
+
+  it('counts learned Checkmate Patterns and current Drill completions without crediting retired exercises', async () => {
+    const { checkmateCatalog } = await import('../checkmates');
+    const pattern = checkmateCatalog.get('back-rank-mate')!;
+    const mastered = checkmateCatalog.get('scholars-mate')!;
+    const storage = createMemoryStorage({
+      checkmateProgress: [
+        {
+          patternId: pattern.id,
+          bookmarked: true,
+          learned: true,
+          drilledExerciseIds: [pattern.drill[0]!.id, 'retired-exercise'],
+          lastStudiedAt: '2026-11-25T10:00:00.000Z',
+        },
+        {
+          patternId: mastered.id,
+          bookmarked: false,
+          learned: false,
+          drilledExerciseIds: mastered.drill.map(({ id }) => id),
+          lastStudiedAt: '2026-11-26T10:00:00.000Z',
+        },
+      ],
+    });
+
+    const { checkmates } = await loadTrainingHubProgress(storage);
+
+    expect(checkmates).toMatchObject({
+      totalPatterns: 18,
+      learnedPatterns: 1,
+      drilledPatterns: 1,
+      completedDrills: 1 + mastered.drill.length,
+    });
+    expect(checkmates.bookmarked.map(({ patternId }) => patternId)).toEqual([pattern.id]);
+    expect(checkmates.inProgress.map(({ patternId }) => patternId)).toEqual([pattern.id]);
   });
 
   it('derives Puzzle accuracy from clean solves over all attempts', async () => {

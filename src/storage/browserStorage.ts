@@ -1,6 +1,7 @@
 import { openDB, type DBSchema, type IDBPDatabase } from 'idb';
 import {
   DEFAULT_USER_PREFERENCES,
+  type CheckmateProgress,
   type GameReviewRecord,
   type OpeningProgress,
   type PuzzleAttemptOutcome,
@@ -10,7 +11,9 @@ import {
 import { createMemoryStorage } from './memoryStorage';
 import {
   applyPuzzleAttempt,
+  emptyCheckmateProgress,
   emptyOpeningProgress,
+  normalizeCheckmateProgress,
   normalizeGameReviewRecord,
   normalizeOpeningProgress,
   normalizePreferences,
@@ -20,7 +23,7 @@ import type { StorageRepository } from './StorageRepository';
 
 export const PREFERENCES_STORAGE_KEY = 'magnum-chess:preferences:v1';
 export const DEFAULT_DB_NAME = 'magnum-chess-db';
-export const DB_VERSION = 1;
+export const DB_VERSION = 2;
 const PUZZLE_STATS_KEY = 'singleton';
 
 interface MagnumChessDB extends DBSchema {
@@ -36,6 +39,10 @@ interface MagnumChessDB extends DBSchema {
   puzzleStats: {
     key: string;
     value: PuzzleStats;
+  };
+  checkmateProgress: {
+    key: string;
+    value: CheckmateProgress;
   };
 }
 
@@ -70,24 +77,44 @@ export function createBrowserStorage(options: BrowserStorageOptions = {}): Stora
   // hangs on a rejected database and records are not split across two stores.
   let fallback: StorageRepository | null = null;
 
+  /** Open the database, rejecting instead of waiting when another tab blocks the upgrade. */
   const openDatabase = () =>
-    openDB<MagnumChessDB>(dbName, DB_VERSION, {
-      upgrade(db) {
-        if (!db.objectStoreNames.contains('gameReviews')) {
-          const store = db.createObjectStore('gameReviews', { keyPath: 'id' });
-          store.createIndex('by-updatedAt', 'updatedAt');
-        }
-        if (!db.objectStoreNames.contains('openingProgress')) {
-          db.createObjectStore('openingProgress', { keyPath: 'courseId' });
-        }
-        if (!db.objectStoreNames.contains('puzzleStats')) {
-          db.createObjectStore('puzzleStats');
-        }
-      },
-      terminated() {
-        // The browser closed the connection; reopen on the next call.
-        dbPromise = null;
-      },
+    new Promise<IDBPDatabase<MagnumChessDB>>((resolve, reject) => {
+      let abandoned = false;
+      openDB<MagnumChessDB>(dbName, DB_VERSION, {
+        upgrade(db) {
+          if (!db.objectStoreNames.contains('gameReviews')) {
+            const store = db.createObjectStore('gameReviews', { keyPath: 'id' });
+            store.createIndex('by-updatedAt', 'updatedAt');
+          }
+          if (!db.objectStoreNames.contains('openingProgress')) {
+            db.createObjectStore('openingProgress', { keyPath: 'courseId' });
+          }
+          if (!db.objectStoreNames.contains('puzzleStats')) {
+            db.createObjectStore('puzzleStats');
+          }
+          if (!db.objectStoreNames.contains('checkmateProgress')) {
+            db.createObjectStore('checkmateProgress', { keyPath: 'patternId' });
+          }
+        },
+        blocked() {
+          abandoned = true;
+          reject(new Error('IndexedDB upgrade blocked by another open tab'));
+        },
+        blocking(_currentVersion, _blockedVersion, event) {
+          // Never hold up another tab's upgrade.
+          (event.target as IDBDatabase | null)?.close();
+          dbPromise = null;
+        },
+        terminated() {
+          // The browser closed the connection; reopen on the next call.
+          dbPromise = null;
+        },
+      }).then((db) => {
+        // A blocked request still succeeds once the other tab lets go; don't leak it.
+        if (abandoned) db.close();
+        else resolve(db);
+      }, reject);
     });
 
   /** Resolve the open database, or `null` when this session runs on the in-memory fallback. */
@@ -99,10 +126,8 @@ export function createBrowserStorage(options: BrowserStorageOptions = {}): Stora
       fallback = createMemoryStorage();
       return null;
     }
-    if (!dbPromise) {
-      dbPromise = openDatabase();
-    }
     try {
+      dbPromise ??= openDatabase();
       return await dbPromise;
     } catch {
       dbPromise = null;
@@ -176,14 +201,55 @@ export function createBrowserStorage(options: BrowserStorageOptions = {}): Stora
       const db = await getDb();
       if (!db) return memory().updateOpeningProgress(courseId, updater);
       const tx = db.transaction('openingProgress', 'readwrite');
-      const current =
-        normalizeOpeningProgress(await tx.store.get(courseId), courseId) ??
-        emptyOpeningProgress(courseId);
-      const next = updater(current);
-      if (next !== current) {
-        await tx.store.put(next);
-      }
-      await tx.done;
+      const update = async () => {
+        const current =
+          normalizeOpeningProgress(await tx.store.get(courseId), courseId) ??
+          emptyOpeningProgress(courseId);
+        const next = updater(current);
+        if (next !== current) await tx.store.put(next);
+        return next;
+      };
+      const [next] = await Promise.all([update(), tx.done]);
+      return next;
+    },
+
+    async listCheckmateProgress() {
+      const db = await getDb();
+      if (!db) return memory().listCheckmateProgress();
+      return (await db.getAll('checkmateProgress'))
+        .map((item) => normalizeCheckmateProgress(item))
+        .filter((item): item is CheckmateProgress => item !== null);
+    },
+
+    async getCheckmateProgress(patternId) {
+      const db = await getDb();
+      if (!db) return memory().getCheckmateProgress(patternId);
+      return normalizeCheckmateProgress(await db.get('checkmateProgress', patternId), patternId);
+    },
+
+    async saveCheckmateProgress(progress) {
+      const db = await getDb();
+      if (!db) return memory().saveCheckmateProgress(progress);
+      await db.put('checkmateProgress', progress);
+    },
+
+    async updateCheckmateProgress(patternId, updater) {
+      const db = await getDb();
+      if (!db) return memory().updateCheckmateProgress(patternId, updater);
+      const tx = db.transaction('checkmateProgress', 'readwrite');
+      const update = async () => {
+        const current =
+          normalizeCheckmateProgress(await tx.store.get(patternId), patternId) ??
+          emptyCheckmateProgress(patternId);
+        const next = updater(current);
+        if (next !== current) {
+          const pinned = next.patternId === patternId ? next : { ...next, patternId };
+          await tx.store.put(pinned);
+          return pinned;
+        }
+        return next;
+      };
+      const [next] = await Promise.all([update(), tx.done]);
       return next;
     },
 

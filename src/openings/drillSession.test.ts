@@ -126,6 +126,7 @@ describe('DrillSession (Drill Mode)', () => {
           bookmarked: true,
           completedLineIds: ['open-game'],
           drilledLineIds: ['other-line'],
+          masteredQuizQuestionIds: [],
         },
       ],
     });
