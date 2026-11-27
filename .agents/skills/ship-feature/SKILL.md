@@ -1,6 +1,6 @@
 ---
 name: ship-feature
-description: Take one Magnum-Chess feature from idea to verdict. Discuss and spec it with the user, plan it, write failing tests first (GPT-6.2 Sol medium), generate the UI/UX mockup (GPT-6.2 Sol medium) and build it (Claude Opus 5.5 medium), check edge cases, collect browser proof with real Stockfish WASM, run a parallel review panel (Gemini 4 Neon high), then give a Ship / Fix first / Blocked verdict. Use when the user runs /ship-feature or asks to build a feature end to end with tests, review and proof.
+description: Take one Magnum-Chess feature from idea to verdict. Discuss and spec it with the user, plan it, write failing tests first (GPT-6.2 Sol medium), generate the UI/UX mockup (GPT-6.2 Sol medium) and build it (Claude Sonnet 5.5 medium), check edge cases, collect browser/computer-use proof with real Stockfish WASM (GPT-6.2 Sol medium), run a 3-subagent parallel review panel (Claude Opus 5.5 high, Gemini 4 Neon medium, GPT-6.2 Sol high), then give a Ship / Fix first / Blocked verdict. Use when the user runs /ship-feature or asks to build a feature end to end with tests, review and proof.
 ---
 
 # Ship a feature
@@ -11,9 +11,11 @@ Run the phases in order. Never skip one. Keep every message to the user short: s
 
 - **Project rules win.** Read `GLOSSARY.md`, `docs/adr/`, and any `AGENTS.md` / `CLAUDE.md` first. Strict `GLOSSARY.md` terminology and local-first / single-threaded Stockfish WASM constraints apply to every spec, test, implementation, and review.
 - **Model routing for Magnum-Chess:**
-  - **Coding / building** (Phase 3 builders and fixes): delegate to **Claude Opus 5.5** (`effort: medium`).
-  - **Testing & UI/UX mockups** (Phase 2 test writers, Phase 3 UI/UX mockup generation for UI features, and Phase 4 test additions): delegate to **GPT-6.2 Sol** (`reasoningEffort: medium`).
-  - **Reviews & checks** (Phase 3 task checks and Phase 6 review panel): delegate to **Gemini 4 Neon** (`thought_level: high`).
+  - **Coding / building** (Phase 3 builders and fixes): delegate to **Claude Sonnet 5.5** (`effort: medium`).
+  - **Testing, UI/UX mockups & browser computer-use proof** (Phase 2 test writers, Phase 3 UI/UX mockup generation for UI features, Phase 4 test additions, and Phase 5 live browser/computer-use QA): delegate to **GPT-6.2 Sol** (`reasoningEffort: medium`).
+  - **Reviews & checks**:
+    - Phase 3 task checks: delegate to **1 checker per code task** — **GPT-6.2 Sol** (`reasoningEffort: medium`); skip per-task checks on pure data, content, or barrel/wiring tasks.
+    - Phase 6 review panel: delegate to 3 parallel subagents — **Claude Opus 5.5** (`effort: high`), **Gemini 4 Neon** (`thought_level: medium`), and **GPT-6.2 Sol** (`reasoningEffort: high`).
 - **Never commit, push or open a PR** unless the user asks in that message.
 - **One hard stop** for the user's OK: after the spec and plan (Phase 1). Do not write code before it is approved.
 - **Fix loops are capped at 2 rounds** per phase. If it still fails, stop and report it in the verdict as Blocked.
@@ -39,7 +41,7 @@ Run the phases in order. Never skip one. Keep every message to the user short: s
 
 All test work in this skill follows the **`lean-tests`** skill. Load it yourself before this phase, and tell every test-writer subagent to load it first.
 
-0. **Baseline.** Before any change, run the full suite and the project's checks (typecheck, lint, tests). Save the output to `proof/<slug>/baseline.txt`. Failures here are pre-existing: don't fix them unless asked, and list them in the verdict.
+0. **Baseline.** Before any change, run `npm run check` (`typecheck`, `lint`, `format:check`, unit tests, `build`). Save the output to `proof/<slug>/baseline.txt`. Failures here are pre-existing: don't fix them unless asked, and list them in the verdict.
 1. Spawn one test-writer subagent per task group on **GPT-6.2 Sol (`reasoningEffort: medium`)**. Brief: "Load the `lean-tests` skill and follow it", `GLOSSARY.md`, the spec, the plan task, and the project's test setup and conventions. It writes tests only, no implementation.
    - Every acceptance criterion is covered by a test, unless `lean-tests` says it earns none (e.g., type-only or framework behavior). Then the subagent says so and names what proves it instead.
    - For each test it names the break that would turn it red (the admission gate). No named break, no test.
@@ -51,15 +53,15 @@ All test work in this skill follows the **`lean-tests`** skill. Load it yourself
 ## Phase 3 — Build
 
 0. **UI/UX mockup (UI features only).** Before spawning UI builders, delegate to **GPT-6.2 Sol (`reasoningEffort: medium`)** to generate a self-contained UI/UX mockup at `proof/<slug>/mockup.html` directly from the approved `proof/<slug>/spec.md` and `GLOSSARY.md` (using inline SVG chess pieces so rendering is font-independent). Pass this mockup to the Phase 3 builder subagents as the UI/UX reference. Skip for non-UI features.
-1. Spawn one builder subagent per task on **Claude Opus 5.5 (`effort: medium`)**. Run parallel tasks in a single message. Brief: `GLOSSARY.md`, relevant ADRs, spec, plan task, `proof/<slug>/mockup.html` (for UI tasks), and the failing tests, "make these pass, do not edit the tests unless they are wrong — and say so if you do". Each builder runs only its own task's tests, never the full suite.
-2. **Task check.** As each builder returns, spawn a fresh checker subagent on **Gemini 4 Neon (`thought_level: high`)**. Give it only `spec.md`, that task from `plan.md`, and the diff of the files that task lists in the plan (not the whole `git diff`, since parallel builders share the tree). Never the builder's notes. It answers:
+1. Spawn one builder subagent per task on **Claude Sonnet 5.5 (`effort: medium`)**. Run parallel tasks in a single message. Brief: `GLOSSARY.md`, relevant ADRs, spec, plan task, `proof/<slug>/mockup.html` (for UI tasks), and the failing tests, "make these pass, do not edit the tests unless they are wrong — and say so if you do". Each builder runs only its own task's tests, never the full suite.
+2. **Task check (code tasks only).** As each code builder returns, spawn 1 fresh checker subagent on **GPT-6.2 Sol (`reasoningEffort: medium`)**. Skip this step for pure data/content or barrel/wiring tasks (Phase 6 covers them in the integrated diff). Give the checker only `spec.md`, that task from `plan.md`, and the diff of the files that task lists in the plan (not the whole `git diff`, since parallel builders share the tree). Never the builder's notes. It answers:
    - Does the task do what the plan asked and meet its acceptance criteria?
    - Did it follow `GLOSSARY.md` and `docs/adr/` (local-first, no `COOP`/`COEP` dependency)?
    - Did it add anything the spec puts out of scope?
 
-   It returns PASS, or FAIL with findings in the review-panel format. Verify each finding yourself, drop false ones, send confirmed ones back to the builder. This counts toward the 2-round fix cap.
+   It returns PASS, or FAIL with findings in the review-panel format. Verify each finding yourself, drop false ones, and send confirmed ones back to the builder. This counts toward the 2-round fix cap.
 
-3. When all tasks pass, run the full suite plus the project's checks (typecheck, lint, build, tests). Compare with the baseline: only new failures count. Fix them, max 2 rounds.
+3. When all tasks pass, run `npm run check` (and `npm run test:e2e` if present). Compare with the baseline: only new failures count. Fix them, max 2 rounds.
 4. Check that no builder weakened or deleted a test. Diff the test files. If an existing test broke, follow `lean-tests` ("When a change breaks existing tests"): fix the code or update the test to the new intended behavior, never skip or loosen it.
 5. **Mutation check** (from `lean-tests`): for each new test, break the line it protects, see it go red, undo your edit by hand. Never undo with `git checkout`, `git restore` or `git stash`. Save `git diff` before and confirm it matches after. Delete tests no realistic break turns red.
 
@@ -89,22 +91,22 @@ All test work in this skill follows the **`lean-tests`** skill. Load it yourself
 
 ## Phase 5 — Proof
 
-Run the checks the project's `AGENTS.md` / `CLAUDE.md` asks for. If none are specified, run: typecheck, lint, build, unit tests, and integration/e2e tests if present.
+Run `npm run check` and `npm run test:e2e` (plus any extra checks the project's `AGENTS.md` / `CLAUDE.md` asks for).
 
-If the change is a UI change:
+If the change is a UI change, delegate a **GPT-6.2 Sol (`reasoningEffort: medium`)** test subagent (role: `test`) to perform live browser/computer-use QA (`preview_*` tools) against the real app:
 
 1. Start the real local Magnum-Chess app (dev server or static preview). Do not mock the page, browser storage, or Stockfish WASM workers.
-2. Drive the real app through every working state and edge case. Check the browser console for zero uncaught errors.
+2. Drive the real app interactively through every working state and edge case via computer-use / preview tools (`preview_open`, `preview_snapshot`, `preview_act`). Check the browser console for zero uncaught errors.
 3. Screenshot each working state and each edge case.
 4. If a flow matters (Game Review → Retry Drill, Drill Mode, Hint Ladder, Bot sparring), record one video of it (e.g., Playwright `recordVideo` or T3 preview recording).
-5. Save all evidence in `proof/<slug>/`.
-6. **Open every screenshot yourself** and confirm it shows the right thing.
+5. Save all evidence in `proof/<slug>/`, then close the preview tab and stop the dev server cleanly.
+6. **Open every screenshot yourself** after the subagent returns and confirm it shows the right thing.
 
 If it is not a UI change, the command output is the proof. No screenshots or video.
 
 ## Phase 6 — Review panel
 
-Spawn all reviewers **in one message so they run in parallel** on **Gemini 4 Neon (`thought_level: high`)**. Each is a fresh subagent with one lens. Give each the same inputs: `GLOSSARY.md`, `docs/adr/`, `spec.md`, the full diff (`git diff` plus new files), `edge-cases.md`, and the proof folder path. Do not include your opinion of the work.
+Spawn 3 fresh reviewer subagents **in one message so they run in parallel**: **Claude Opus 5.5 (`effort: high`)**, **Gemini 4 Neon (`thought_level: medium`)**, and **GPT-6.2 Sol (`reasoningEffort: high`)**. Give each the same inputs: `GLOSSARY.md`, `docs/adr/`, `spec.md`, the full diff (`git diff` plus new files), `edge-cases.md`, and the proof folder path. Do not include your opinion of the work. Each reviewer checks all applicable lenses below:
 
 | Reviewer               | Looks for                                                                                                                                   |
 | ---------------------- | ------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -130,8 +132,10 @@ Each reviewer returns findings in this shape:
 Then:
 
 1. **Verify each blocker and major yourself** (reproduce it or read the code). Drop findings that are false. Note why.
-2. Fix confirmed blockers and majors (delegate code fixes to Claude Opus 5.5 `medium`, test fixes to GPT-6.2 Sol `medium`), re-run the checks, refresh the proof if the UI changed. Max 2 rounds.
-3. If you fixed anything, re-run only the reviewers whose lens it touched (as fresh `delegate_task` runs on Gemini 4 Neon `high`).
+2. Fix confirmed blockers and majors (delegate code fixes to Claude Sonnet 5.5 `medium`, test fixes to GPT-6.2 Sol `medium`), re-run the checks, refresh the proof if the UI changed. Max 2 rounds.
+3. If you fixed anything, re-run as fresh `delegate_task` runs focused on the lenses the fix touched:
+   - **Narrow fixes** (1–2 files or regression tests only): re-run only the reviewer(s) who raised the open findings.
+   - **Broad or architectural fixes**: re-run all 3 Phase 6 reviewers (**Claude Opus 5.5 `effort: high`**, **Gemini 4 Neon `thought_level: medium`**, and **GPT-6.2 Sol `reasoningEffort: high`**).
 
 ## Phase 7 — Verdict
 

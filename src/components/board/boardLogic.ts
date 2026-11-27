@@ -1,6 +1,7 @@
 import { Chess, type Square } from 'chess.js';
 import type { Key } from 'chessground/types';
-import type { PromotionPiece, Side } from '../../domain';
+import type { BoardOrientation, PromotionPiece, Side } from '../../domain';
+import { soundKindFromMoveFlags, type ChessSoundKind } from '../../lib/sound';
 
 export interface BoardMoveEvent {
   from: Key;
@@ -112,6 +113,36 @@ export function applyBoardMove(
   } catch {
     return null;
   }
+}
+
+/** The cue for a move known only by its SAN; same precedence as `soundKindFromMoveFlags`. */
+export function soundKindFromSan(san: string): ChessSoundKind {
+  return soundKindFromMoveFlags({
+    isCheckmate: san.includes('#'),
+    isCheck: san.includes('+'),
+    isPromotion: san.includes('='),
+    isCastle: san.startsWith('O-O'),
+    isCapture: san.includes('x'),
+  });
+}
+
+export interface DisplaySquare {
+  square: Key;
+  shade: 'light' | 'dark';
+}
+
+/** All 64 squares in on-screen order, top-left to bottom-right, for the given orientation. */
+export function getDisplaySquares(orientation: BoardOrientation): DisplaySquare[] {
+  const squares: DisplaySquare[] = [];
+  for (let rank = 8; rank >= 1; rank -= 1) {
+    for (const [fileIndex, file] of [...'abcdefgh'].entries()) {
+      squares.push({
+        square: `${file}${rank}` as Key,
+        shade: (fileIndex + rank) % 2 === 0 ? 'light' : 'dark',
+      });
+    }
+  }
+  return orientation === 'white' ? squares : squares.reverse();
 }
 
 export function keyToNavigationDirection(key: string): NavigationDirection | null {

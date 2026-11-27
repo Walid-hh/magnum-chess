@@ -1,4 +1,5 @@
 import type {
+  CheckmateProgress,
   GameReviewRecord,
   OpeningProgress,
   PuzzleAttemptOutcome,
@@ -26,6 +27,19 @@ export interface StorageRepository {
     courseId: string,
     updater: (current: OpeningProgress) => OpeningProgress,
   ): Promise<OpeningProgress>;
+
+  listCheckmateProgress(): Promise<CheckmateProgress[]>;
+  getCheckmateProgress(patternId: string): Promise<CheckmateProgress | null>;
+  saveCheckmateProgress(progress: CheckmateProgress): Promise<void>;
+  /**
+   * Read-modify-write one Checkmate Pattern's progress atomically. `updater` receives the stored
+   * progress (or an empty record) and returns the next one; returning the same object skips the
+   * write.
+   */
+  updateCheckmateProgress(
+    patternId: string,
+    updater: (current: CheckmateProgress) => CheckmateProgress,
+  ): Promise<CheckmateProgress>;
 
   getPuzzleStats(): Promise<PuzzleStats>;
   recordPuzzleAttempt(outcome: PuzzleAttemptOutcome): Promise<PuzzleStats>;

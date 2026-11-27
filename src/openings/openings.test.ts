@@ -161,6 +161,7 @@ describe('Opening Course progress persistence', () => {
           bookmarked: false,
           completedLineIds: ['a'],
           drilledLineIds: ['a'],
+          masteredQuizQuestionIds: [],
         },
       ],
     });

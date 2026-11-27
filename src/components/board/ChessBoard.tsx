@@ -10,6 +10,7 @@ import {
   ChevronLeft,
   ChevronRight,
   FlipVertical2,
+  Grid3x3,
   Hash,
   Volume2,
   VolumeX,
@@ -21,10 +22,16 @@ import type {
   PromotionPiece,
   Side,
 } from '../../domain';
-import { playChessSound } from '../../lib/sound';
+import {
+  cancelPendingChessSounds,
+  playChessSound,
+  soundKindFromMoveFlags,
+  unlockChessAudio,
+} from '../../lib/sound';
 import {
   applyBoardMove,
   computeLegalDests,
+  getDisplaySquares,
   getTurnColor,
   isKingInCheck,
   isPromotionMove,
@@ -43,6 +50,8 @@ export interface ChessBoardProps {
   arrows?: BoardArrow[];
   highlights?: BoardSquareHighlight[];
   showCoordinates?: boolean;
+  /** Labels every square in its top-right corner; independent of `showCoordinates`. */
+  showSquareCoordinates?: boolean;
   soundEnabled?: boolean;
   enableKeyboardNavigation?: boolean;
   showControls?: boolean;
@@ -51,10 +60,11 @@ export interface ChessBoardProps {
   canGoBack?: boolean;
   canGoForward?: boolean;
   ariaLabel?: string;
-  onMove?: (move: BoardMoveEvent) => void;
+  onMove?: (move: BoardMoveEvent) => void | boolean;
   onNavigate?: (direction: NavigationDirection) => void;
   onOrientationChange?: (orientation: BoardOrientation) => void;
   onToggleCoordinates?: (next: boolean) => void;
+  onToggleSquareCoordinates?: (next: boolean) => void;
   onToggleSound?: (next: boolean) => void;
 }
 
@@ -83,6 +93,7 @@ export function ChessBoard({
   arrows = [],
   highlights = [],
   showCoordinates = true,
+  showSquareCoordinates = false,
   soundEnabled = true,
   enableKeyboardNavigation = false,
   showControls = false,
@@ -94,6 +105,7 @@ export function ChessBoard({
   onNavigate,
   onOrientationChange,
   onToggleCoordinates,
+  onToggleSquareCoordinates,
   onToggleSound,
 }: ChessBoardProps) {
   const containerRef = useRef<HTMLDivElement | null>(null);
@@ -114,6 +126,8 @@ export function ChessBoard({
   soundRef.current = soundEnabled;
   const onMoveRef = useRef(onMove);
   onMoveRef.current = onMove;
+  const lastMoveRef = useRef(lastMove);
+  lastMoveRef.current = lastMove;
 
   const turnColor = useMemo(() => getTurnColor(fen), [fen]);
   const inCheck = useMemo(() => isKingInCheck(fen), [fen]);
@@ -140,25 +154,30 @@ export function ChessBoard({
     return shapes;
   }, [arrows, highlights]);
 
-  const emitMove = useCallback((from: Key, to: Key, promotion?: PromotionPiece) => {
-    const result = applyBoardMove(fenRef.current, from, to, promotion);
-    if (!result) {
-      apiRef.current?.set({ fen: fenRef.current });
-      return;
-    }
-
-    const soundKind = result.isCheck
-      ? 'check'
-      : result.isPromotion
-        ? 'promote'
-        : result.isCastle
-          ? 'castle'
-          : result.isCapture
-            ? 'capture'
-            : 'move';
-    playChessSound(soundKind, soundRef.current);
-    onMoveRef.current?.(result);
+  /** Puts Chessground back on the current position after a move that does not stand. */
+  const resetPosition = useCallback(() => {
+    const current = fenRef.current;
+    apiRef.current?.set({
+      fen: current,
+      turnColor: getTurnColor(current),
+      check: isKingInCheck(current),
+      lastMove: lastMoveRef.current,
+      movable: { dests: computeLegalDests(current) },
+    });
   }, []);
+
+  const emitMove = useCallback(
+    (from: Key, to: Key, promotion?: PromotionPiece) => {
+      const result = applyBoardMove(fenRef.current, from, to, promotion);
+      // `onMove` returning false rejects the move, and the caller owns any cue for it.
+      if (!result || onMoveRef.current?.(result) === false) {
+        resetPosition();
+        return;
+      }
+      playChessSound(soundKindFromMoveFlags(result), soundRef.current);
+    },
+    [resetPosition],
+  );
 
   const handleAfterMove = useCallback(
     (orig: Key, dest: Key) => {
@@ -190,13 +209,8 @@ export function ChessBoard({
 
   const handlePromotionCancel = useCallback(() => {
     setPendingPromotion(null);
-    apiRef.current?.set({
-      fen: fenRef.current,
-      movable: {
-        dests: computeLegalDests(fenRef.current),
-      },
-    });
-  }, []);
+    resetPosition();
+  }, [resetPosition]);
 
   const buildConfig = useCallback((): Config => {
     const movableColor = !interactive || allowedColor === 'none' ? undefined : allowedColor;
@@ -262,8 +276,17 @@ export function ChessBoard({
   }, []);
 
   useEffect(() => {
-    apiRef.current?.set(buildConfig());
-  }, [buildConfig]);
+    const api = apiRef.current;
+    if (!api) {
+      return;
+    }
+    const coordinatesChanged = api.state.coordinates !== showCoordinates;
+    const orientationChanged = api.state.orientation !== orientation;
+    api.set(buildConfig());
+    if (coordinatesChanged && !orientationChanged) {
+      api.redrawAll();
+    }
+  }, [buildConfig, orientation, showCoordinates]);
 
   useEffect(() => {
     if (!enableKeyboardNavigation || !onNavigate) {
@@ -298,9 +321,19 @@ export function ChessBoard({
         data-orientation={orientation}
         data-fen={fen}
         data-coordinates={showCoordinates ? 'on' : 'off'}
+        data-square-coordinates={showSquareCoordinates ? 'on' : 'off'}
         data-arrows={arrows.map((a) => `${a.orig}${a.dest}`).join(',')}
       >
         <div ref={containerRef} className="cg-wrap magnum-cg-wrap" />
+        {showSquareCoordinates && (
+          <div className="square-coords-overlay" aria-hidden="true">
+            {getDisplaySquares(orientation).map(({ square, shade }) => (
+              <span key={square} className={`square-coord ${shade}`} data-square={square}>
+                {square}
+              </span>
+            ))}
+          </div>
+        )}
         {pendingPromotion && (
           <PromotionPicker
             color={pendingPromotion.color}
@@ -385,9 +418,28 @@ export function ChessBoard({
             <button
               type="button"
               className="quiet-btn"
+              aria-label={
+                showSquareCoordinates ? 'Hide square coordinates' : 'Show square coordinates'
+              }
+              aria-pressed={showSquareCoordinates}
+              onClick={() => onToggleSquareCoordinates?.(!showSquareCoordinates)}
+            >
+              <Grid3x3 size={15} aria-hidden="true" />
+              <span>Square Coords</span>
+            </button>
+            <button
+              type="button"
+              className="quiet-btn"
               aria-label={soundEnabled ? 'Mute sound effects' : 'Enable sound effects'}
               aria-pressed={soundEnabled}
-              onClick={() => onToggleSound?.(!soundEnabled)}
+              onClick={() => {
+                if (soundEnabled) {
+                  cancelPendingChessSounds();
+                } else {
+                  unlockChessAudio();
+                }
+                onToggleSound?.(!soundEnabled);
+              }}
             >
               {soundEnabled ? (
                 <Volume2 size={15} aria-hidden="true" />

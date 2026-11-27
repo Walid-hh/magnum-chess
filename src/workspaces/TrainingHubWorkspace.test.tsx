@@ -23,6 +23,7 @@ function seedProgress() {
           bookmarked: true,
           completedLineIds: ['giuoco-piano-c3-d4'],
           drilledLineIds: [],
+          masteredQuizQuestionIds: [],
           lastStudiedAt: '2026-03-01T00:00:00.000Z',
         },
       ],
@@ -71,6 +72,45 @@ describe('Training Hub workspace', () => {
     expect(review).toHaveTextContent('White 92.4% · Black 41.7%');
     expect(review).toHaveTextContent('1 Blunder · 1 Mistake');
     expect(within(review).getByRole('button', { name: /Retry Drill/ })).toHaveTextContent('2 left');
+  });
+
+  it('shows learned patterns and completed drills and quick-launches a bookmarked Checkmate Pattern', async () => {
+    const { checkmateCatalog } = await import('../checkmates');
+    const pattern = checkmateCatalog.get('back-rank-mate')!;
+    setStorageRepository(
+      createMemoryStorage({
+        checkmateProgress: [
+          {
+            patternId: pattern.id,
+            learned: true,
+            bookmarked: true,
+            drilledExerciseIds: [pattern.drill[0]!.id],
+            lastStudiedAt: '2026-11-25T10:00:00.000Z',
+          },
+        ],
+      }),
+    );
+    const user = userEvent.setup();
+    render(<TrainingHubWorkspace />);
+
+    const card = await screen.findByRole('region', { name: 'Checkmate Patterns' });
+    expect(card).toHaveTextContent(/\b1\s*(?:\/\s*\d+\s*)?(?:patterns?\s+)?learned\b/i);
+    expect(card).toHaveTextContent(/\b1\s*(?:\/\s*\d+\s*)?drills?\s+completed\b/i);
+    await user.click(within(card).getByRole('button', { name: /back-rank mate/i }));
+
+    expect(useAppStore.getState()).toMatchObject({
+      activeWorkspace: 'checkmates',
+      handoff: { sourceWorkspace: 'training-hub', patternId: pattern.id },
+    });
+  });
+
+  it('opens the Checkmate Catalog from the Training Hub without selecting a pattern', async () => {
+    const user = userEvent.setup();
+    render(<App />);
+
+    await user.click(await screen.findByRole('button', { name: 'Browse Checkmate Catalog' }));
+    expect(window.location.hash).toBe('#/checkmates');
+    expect(await screen.findByRole('article', { name: 'Back-Rank Mate' })).toBeVisible();
   });
 
   it.each([

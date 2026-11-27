@@ -33,6 +33,7 @@ import {
 } from '../analysis';
 import { movesToPgn } from '../bots';
 import { ChessBoard, type BoardMoveEvent, type NavigationDirection } from '../components/board';
+import { soundKindFromSan } from '../components/board/boardLogic';
 import type {
   BoardArrow,
   BoardOrientation,
@@ -57,6 +58,7 @@ import {
   type GameImportAdapter,
   type ImportedGame,
 } from '../import';
+import { playChessSound } from '../lib/sound';
 import {
   currentRetryMoment,
   isCurrentMomentSolved,
@@ -181,6 +183,7 @@ export function AnalysisWorkspace({
 }: AnalysisWorkspaceProps = {}) {
   const preferences = useAppStore((s) => s.preferences);
   const setShowCoordinates = useAppStore((s) => s.setShowCoordinates);
+  const setShowSquareCoordinates = useAppStore((s) => s.setShowSquareCoordinates);
   const setSoundEnabled = useAppStore((s) => s.setSoundEnabled);
   const handoff = useAppStore((s) => s.handoff);
   const clearHandoff = useAppStore((s) => s.clearHandoff);
@@ -461,9 +464,30 @@ export function AnalysisWorkspace({
     );
   }, []);
 
-  const handleNavigate = useCallback((direction: NavigationDirection) => {
-    setAnalysis((prev) => navigate(prev, direction));
-  }, []);
+  /** Cue for a single-step move, describing the move that led to the position now shown. */
+  const playStepSound = useCallback(
+    (next: AnalysisState) => {
+      if (next.currentId === analysis.currentId) return;
+      const san = getCurrentNode(next).move?.san ?? '';
+      playChessSound(soundKindFromSan(san), preferences.soundEnabled);
+    },
+    [analysis.currentId, preferences.soundEnabled],
+  );
+
+  const handleNavigate = useCallback(
+    (direction: NavigationDirection) => {
+      if (direction === 'prev' || direction === 'next') {
+        playStepSound(navigate(analysis, direction));
+      }
+      setAnalysis((prev) => navigate(prev, direction));
+    },
+    [analysis, playStepSound],
+  );
+
+  const handleSelectNode = (id: string) => {
+    playStepSound(goToNode(analysis, id));
+    setAnalysis((prev) => goToNode(prev, id));
+  };
 
   const handleLoad = (event: FormEvent) => {
     event.preventDefault();
@@ -765,7 +789,7 @@ export function AnalysisWorkspace({
       <MoveTree
         tree={analysis.tree}
         currentId={analysis.currentId}
-        onSelect={(id) => setAnalysis((prev) => goToNode(prev, id))}
+        onSelect={handleSelectNode}
         classifications={classifications}
       />
 
@@ -816,6 +840,7 @@ export function AnalysisWorkspace({
             interactive={!drillFen || (!drillSolved && retryDrill.pendingFen === null)}
             allowedColor={drillMoment ? drillMoment.side : 'both'}
             showCoordinates={preferences.showCoordinates}
+            showSquareCoordinates={preferences.showSquareCoordinates}
             soundEnabled={preferences.soundEnabled}
             enableKeyboardNavigation={!drillFen}
             showControls
@@ -826,6 +851,7 @@ export function AnalysisWorkspace({
             onNavigate={handleNavigate}
             onOrientationChange={setOrientation}
             onToggleCoordinates={(next) => void setShowCoordinates(next)}
+            onToggleSquareCoordinates={(next) => void setShowSquareCoordinates(next)}
             onToggleSound={(next) => void setSoundEnabled(next)}
           />
           {reviewedMoves.length > 0 && (

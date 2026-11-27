@@ -1,5 +1,70 @@
-import { expect, test } from '@playwright/test';
+import { expect, test, type Locator, type Page } from '@playwright/test';
 import { playMove } from './board';
+
+/** Gathers uncaught page errors and console errors for the lifetime of the page. */
+function collectErrors(page: Page) {
+  const errors: string[] = [];
+  page.on('pageerror', (error) => errors.push(error.message));
+  page.on('console', (message) => {
+    if (message.type() !== 'error') return;
+    const { url } = message.location();
+    // The app ships no favicon, so Chromium's own request for one is the single tolerated 404.
+    if (url.endsWith('/favicon.ico')) return;
+    errors.push(`${message.text()} ${url}`);
+  });
+  return errors;
+}
+
+/**
+ * Measures the rendered text of the Square Coords labels and Chessground's edge coords. A square
+ * label is misplaced unless it names the square under it and sits in that square's top-right corner.
+ */
+function measureCoordinates(board: Locator, orientation: 'white' | 'black') {
+  return board.evaluate((stage, side) => {
+    const textBox = (element: Element) => {
+      const range = document.createRange();
+      range.selectNodeContents(element);
+      return range.getBoundingClientRect();
+    };
+    const surface = stage.querySelector('cg-board')!.getBoundingClientRect();
+    const size = surface.width / 8;
+    const labels = [...stage.querySelectorAll('.square-coord')].map((element) => ({
+      text: element.textContent ?? '',
+      box: textBox(element),
+    }));
+    const edges = [...stage.querySelectorAll('coords coord')].map((element) => ({
+      text: element.textContent ?? '',
+      box: textBox(element),
+    }));
+
+    const misplaced = labels.filter(({ text, box }) => {
+      const x = box.left + box.width / 2 - surface.left;
+      const y = box.top + box.height / 2 - surface.top;
+      const column = Math.floor(x / size);
+      const row = Math.floor(y / size);
+      const file = side === 'white' ? column : 7 - column;
+      const rank = side === 'white' ? 8 - row : row + 1;
+      const topRight = x - column * size > size / 2 && y - row * size < size / 2;
+      return text !== `${'abcdefgh'[file]}${rank}` || !topRight;
+    });
+    const overlaps = labels.flatMap((label) =>
+      edges
+        .filter(
+          (edge) =>
+            Math.min(label.box.right, edge.box.right) > Math.max(label.box.left, edge.box.left) &&
+            Math.min(label.box.bottom, edge.box.bottom) > Math.max(label.box.top, edge.box.top),
+        )
+        .map((edge) => `${label.text} overlaps ${edge.text}`),
+    );
+
+    return {
+      squareLabels: new Set(labels.map(({ text }) => text)).size,
+      edgeCoords: edges.length,
+      misplaced: misplaced.map(({ text }) => text),
+      overlaps,
+    };
+  }, orientation);
+}
 
 test('learns and drills an Opening Course Line, resumes it from the Hub and spars from its end', async ({
   page,
@@ -128,4 +193,249 @@ test('quick-launches a Bot, receives a Stockfish reply and hands the played game
   await expect(page.getByRole('heading', { level: 1, name: 'Analysis' })).toBeVisible();
   await expect(page.getByRole('button', { name: 'Run Game Review' })).toBeEnabled();
   await expect(page.getByRole('button', { name: /^1\.\s*e4$/ })).toBeVisible();
+});
+
+test('studies and drills a Checkmate Pattern and keeps its progress in the Catalog and Hub', async ({
+  page,
+}) => {
+  const errors = collectErrors(page);
+  await page.goto('/#/checkmates');
+  const patterns = page.getByRole('article');
+  await expect(patterns).toHaveCount(18);
+  const category = page.getByRole('group', { name: 'Filter by category' });
+  for (const [name, count] of [
+    ['Piece Coordination', 5],
+    ['King-Attack & Sacrificial', 5],
+    ['Opening Traps', 3],
+    ['Back-Rank & Corner', 5],
+  ] as const) {
+    await category.getByRole('button', { name }).click();
+    await expect(patterns).toHaveCount(count);
+  }
+  await page
+    .getByRole('group', { name: 'Filter by Skill Level' })
+    .getByRole('button', { name: 'Beginner' })
+    .click();
+  await expect(patterns).toHaveCount(2);
+
+  const card = page.getByRole('article', { name: 'Back-Rank Mate' });
+  await card.getByRole('button', { name: 'Bookmark Back-Rank Mate' }).click();
+  const bookmarked = card.getByRole('button', { name: 'Remove bookmark Back-Rank Mate' });
+  await expect(bookmarked).toBeVisible();
+  await page.getByRole('button', { name: 'Bookmarked' }).click();
+  await expect(patterns).toHaveCount(1);
+  await card.getByRole('button', { name: /Open Checkmate Pattern/ }).click();
+
+  await expect(page.getByText('Not learned yet · 0 / 3 exercises drilled')).toBeVisible();
+  for (let ply = 1; ply <= 4; ply += 1) {
+    await page.getByRole('button', { name: 'Next move' }).click();
+  }
+  await expect(page.getByRole('region', { name: 'Move explanation' })).toContainText(
+    'Move 4 of 4 · Checkmate',
+  );
+  await expect(page.getByText('Learned · 0 / 3 exercises drilled')).toBeVisible();
+
+  await page.getByRole('button', { name: 'Drill Mode' }).click();
+  await page.getByRole('button', { name: 'Exercise 2' }).click();
+  const ladder = page.getByRole('region', { name: 'Hint Ladder' });
+  const rungs = ladder.getByRole('listitem');
+  await ladder.getByRole('button', { name: 'Hint', exact: true }).click();
+  await expect(rungs).toHaveCount(1);
+  await expect(rungs.nth(0)).toContainText('Only one piece defends the back rank');
+  await ladder.getByRole('button', { name: 'Next hint' }).click();
+  await expect(rungs).toHaveCount(2);
+  await expect(rungs.nth(1)).toContainText('Lead with your queen');
+  await ladder.getByRole('button', { name: 'Next hint' }).click();
+  await expect(rungs.nth(2)).toContainText('Qd8+ forces');
+  await expect(ladder.getByRole('button', { name: 'Next hint' })).toBeDisabled();
+
+  const board = page.getByRole('region', { name: 'Back-Rank Mate Drill Mode board' });
+  await playMove(board, 'd2', 'd8');
+  // The defender's forced …Rxd8 is played automatically.
+  await expect(board).toHaveAttribute('data-fen', /^3r2k1\/5ppp\/8\/8\/8\/8\/5PPP\/3R2K1 w /);
+  await playMove(board, 'd1', 'd8');
+  await expect(page.getByRole('region', { name: 'Exercise complete' })).toContainText(
+    'Exercise solved!',
+  );
+  await expect(page.getByText('Learned · 1 / 3 exercises drilled')).toBeVisible();
+
+  await page.reload();
+  await expect(card).toContainText('Learned · 1 / 3 exercises drilled');
+  await expect(bookmarked).toBeVisible();
+
+  await page.getByRole('button', { name: 'Training Hub', exact: true }).click();
+  const hub = page.getByRole('region', { name: 'Checkmate Patterns', exact: true });
+  await expect(hub).toContainText('1 / 18 patterns learned');
+  await expect(hub).toContainText('1 / 54 drills completed');
+  await hub.getByRole('button', { name: 'Open Back-Rank Mate' }).click();
+  await expect(page.getByRole('heading', { level: 1, name: 'Back-Rank Mate' })).toBeVisible();
+  expect(errors).toEqual([]);
+});
+
+test('toggles Coords and Square Coords independently, without overlap, and remembers them', async ({
+  page,
+}) => {
+  const errors = collectErrors(page);
+  await page.goto('/#/analysis');
+  const board = page.getByRole('region', { name: 'Interactive chess board' });
+  await expect(board.locator('cg-board')).toBeVisible();
+  const coords = page.getByRole('button', { name: /^(Hide|Show) coordinates$/ });
+  const squareCoords = page.getByRole('button', { name: /^(Hide|Show) square coordinates$/ });
+  const expectBoard = async (
+    edge: boolean,
+    perSquare: boolean,
+    side: 'white' | 'black' = 'white',
+  ) => {
+    await expect(board).toHaveAttribute('data-orientation', side);
+    await expect(coords).toHaveAttribute('aria-pressed', String(edge));
+    await expect(squareCoords).toHaveAttribute('aria-pressed', String(perSquare));
+    await expect(board.locator('coords coord')).toHaveCount(edge ? 16 : 0);
+    await expect(board.locator('.square-coord')).toHaveCount(perSquare ? 64 : 0);
+    expect(await measureCoordinates(board, side)).toEqual({
+      squareLabels: perSquare ? 64 : 0,
+      edgeCoords: edge ? 16 : 0,
+      misplaced: [],
+      overlaps: [],
+    });
+  };
+
+  await expectBoard(true, false);
+  await squareCoords.click();
+  await expectBoard(true, true);
+  // The labels must not swallow clicks meant for the board.
+  await playMove(board, 'e2', 'e4');
+  await expect(board).toHaveAttribute('data-fen', /^rnbqkbnr\/pppppppp\/8\/8\/4P3\//);
+  await coords.click();
+  await expectBoard(false, true);
+  await squareCoords.click();
+  await expectBoard(false, false);
+
+  await coords.click();
+  await squareCoords.click();
+  await page.getByRole('button', { name: 'Flip board' }).click();
+  await expectBoard(true, true, 'black');
+  // A phone-sized board is where the two label sets have the least room.
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expectBoard(true, true, 'black');
+  await coords.click();
+  await expectBoard(false, true, 'black');
+
+  await page.reload();
+  await expectBoard(false, true);
+  expect(errors).toEqual([]);
+});
+
+test('unlocks Web Audio on the first gesture, sounds moves and steps, and stays silent when muted', async ({
+  playwright,
+  launchOptions,
+  headless,
+  baseURL,
+}) => {
+  // A browser of its own, so the autoplay policy a visitor gets is enforced.
+  const browser = await playwright.chromium.launch({
+    ...launchOptions,
+    headless,
+    args: [...(launchOptions.args ?? []), '--autoplay-policy=document-user-activation-required'],
+  });
+  try {
+    const page = await browser.newPage({ baseURL });
+    const errors = collectErrors(page);
+    // Observes the real audio path: every call is recorded and passed through to Chromium.
+    await page.addInitScript(() => {
+      const NativeContext = window.AudioContext;
+      // Read before any automation call, which Chromium would count as a user gesture.
+      const probe = new NativeContext();
+      const audio = {
+        stateAtLoad: probe.state,
+        contexts: [] as AudioContext[],
+        starts: [] as Array<{ state: string; ended: boolean }>,
+        elementPlays: 0,
+      };
+      void probe.close();
+      Object.assign(window, { audioLog: audio });
+      window.AudioContext = class extends NativeContext {
+        constructor(options?: AudioContextOptions) {
+          super(options);
+          audio.contexts.push(this);
+        }
+      };
+      const start = AudioBufferSourceNode.prototype.start;
+      AudioBufferSourceNode.prototype.start = function (...args) {
+        const entry = { state: this.context.state as string, ended: false };
+        audio.starts.push(entry);
+        this.addEventListener('ended', () => {
+          entry.ended = true;
+        });
+        start.apply(this, args);
+      };
+      const play = HTMLMediaElement.prototype.play;
+      HTMLMediaElement.prototype.play = function () {
+        audio.elementPlays += 1;
+        return play.call(this);
+      };
+    });
+    const readAudio = () =>
+      page.evaluate(() => {
+        const { audioLog } = window as unknown as {
+          audioLog: {
+            stateAtLoad: string;
+            contexts: AudioContext[];
+            starts: Array<{ state: string; ended: boolean }>;
+            elementPlays: number;
+          };
+        };
+        return {
+          stateAtLoad: audioLog.stateAtLoad,
+          contexts: audioLog.contexts.map(({ state }) => state),
+          starts: audioLog.starts,
+          elementPlays: audioLog.elementPlays,
+        };
+      });
+    /** Waits until exactly `count` cues have started in a running context and played to the end. */
+    const expectCues = (count: number) =>
+      expect
+        .poll(async () => (await readAudio()).starts)
+        .toEqual(Array.from({ length: count }, () => ({ state: 'running', ended: true })));
+
+    await page.goto('/#/analysis');
+    const board = page.getByRole('region', { name: 'Interactive chess board' });
+    await expect(board.locator('cg-board')).toBeVisible();
+    expect(await readAudio()).toEqual({
+      stateAtLoad: 'suspended',
+      contexts: [],
+      starts: [],
+      elementPlays: 0,
+    });
+
+    // A click that is not a move already unlocks audio, silently.
+    await page.getByRole('heading', { level: 1, name: 'Analysis' }).click();
+    await expect.poll(async () => (await readAudio()).contexts).toEqual(['running']);
+    await expectCues(0);
+
+    await playMove(board, 'e2', 'e4');
+    await expectCues(1);
+    await page.getByRole('button', { name: 'Previous move' }).click();
+    await expectCues(2);
+    await page.keyboard.press('ArrowRight');
+    await expectCues(3);
+    await page.getByRole('button', { name: 'Flip board' }).click();
+    await expect(board).toHaveAttribute('data-orientation', 'black');
+    await expectCues(3);
+
+    await page.getByRole('button', { name: 'Mute sound effects' }).click();
+    await expect(page.getByRole('button', { name: 'Enable sound effects' })).toBeVisible();
+    await playMove(board, 'e7', 'e5', 'black');
+    await expect(board).toHaveAttribute('data-fen', /^rnbqkbnr\/pppp1ppp\/8\/4p3\/4P3\//);
+    await page.getByRole('button', { name: 'Previous move' }).click();
+    await expect(board).toHaveAttribute('data-fen', /^rnbqkbnr\/pppppppp\/8\/8\/4P3\//);
+    await expectCues(3);
+
+    await page.getByRole('button', { name: 'Enable sound effects' }).click();
+    await page.getByRole('button', { name: 'Next move' }).click();
+    await expectCues(4);
+    expect(await readAudio()).toMatchObject({ contexts: ['running'], elementPlays: 0 });
+    expect(errors).toEqual([]);
+  } finally {
+    await browser.close();
+  }
 });

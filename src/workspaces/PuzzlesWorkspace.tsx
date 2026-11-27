@@ -1,8 +1,10 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ArrowRight, Lightbulb, RotateCcw, Search, SkipForward } from 'lucide-react';
 import { ChessBoard, type BoardMoveEvent, type NavigationDirection } from '../components/board';
+import { soundKindFromSan } from '../components/board/boardLogic';
 import { movesToPgn } from '../bots/pgn';
 import { SKILL_LEVELS, type BoardOrientation, type SkillLevel } from '../domain';
+import { playChessSound } from '../lib/sound';
 import {
   getAttemptResult,
   getHintShapes,
@@ -11,6 +13,7 @@ import {
   MIXED_FILTER,
   PUZZLE_THEME_INFO,
   PUZZLE_THEMES,
+  submitPuzzleMove,
   type PuzzlePack,
   type PuzzleSession,
   type PuzzleTheme,
@@ -50,6 +53,7 @@ export function PuzzlesWorkspace() {
   const preferences = useAppStore((s) => s.preferences);
   const navigateWithHandoff = useAppStore((s) => s.navigateWithHandoff);
   const setShowCoordinates = useAppStore((s) => s.setShowCoordinates);
+  const setShowSquareCoordinates = useAppStore((s) => s.setShowSquareCoordinates);
   const setSoundEnabled = useAppStore((s) => s.setSoundEnabled);
   const handoff = useAppStore((s) => s.handoff);
   const clearHandoff = useAppStore((s) => s.clearHandoff);
@@ -73,6 +77,33 @@ export function PuzzlesWorkspace() {
     setFilter({ ...MIXED_FILTER, pack: handoff.puzzlePack ?? 'mixed', theme });
     clearHandoff();
   }, [handoff, clearHandoff, setFilter]);
+
+  // Cue the opponent's automatic reply: only a pending reply landing on the same attempt counts,
+  // so loading, Retry and Next Puzzle stay silent.
+  const previousSession = useRef(session);
+  useEffect(() => {
+    const previous = previousSession.current;
+    previousSession.current = session;
+    if (
+      previous?.status !== 'opponentToMove' ||
+      session?.puzzle !== previous.puzzle ||
+      session.history.length !== previous.history.length + 1
+    ) {
+      return;
+    }
+    const reply = session.history.at(-1);
+    if (reply) playChessSound(soundKindFromSan(reply.san), preferences.soundEnabled);
+  }, [session, preferences.soundEnabled]);
+
+  const handleMove = (move: BoardMoveEvent) => {
+    const isWrong = Boolean(session && submitPuzzleMove(session, move.uci).lastVerdict === 'wrong');
+    trainer.submitMove(move.uci, move.fen);
+    if (isWrong) {
+      playChessSound('error', preferences.soundEnabled);
+      return false;
+    }
+    return true;
+  };
 
   const hint = useMemo(() => (session ? getPuzzleHint(session) : null), [session]);
   const shapes = useMemo(
@@ -102,11 +133,15 @@ export function PuzzlesWorkspace() {
           : direction === 'prev'
             ? Math.max(0, shownPly - 1)
             : direction === 'next'
-              ? shownPly + 1
+              ? Math.min(totalPlies, shownPly + 1)
               : totalPlies;
+      if (target !== shownPly && (direction === 'prev' || direction === 'next')) {
+        const landed = target > 0 ? session.history[target - 1] : undefined;
+        playChessSound(landed ? soundKindFromSan(landed.san) : 'move', preferences.soundEnabled);
+      }
       setReview(target >= totalPlies ? null : { session, ply: target });
     },
-    [session, shownPly, totalPlies],
+    [preferences.soundEnabled, session, shownPly, totalPlies],
   );
 
   const showingWrongMove = Boolean(session && trainer.displayFen !== session.fen);
@@ -218,6 +253,7 @@ export function PuzzlesWorkspace() {
               arrows={(isViewingLive ? shapes : NO_SHAPES).arrows}
               highlights={(isViewingLive ? shapes : NO_SHAPES).highlights}
               showCoordinates={preferences.showCoordinates}
+              showSquareCoordinates={preferences.showSquareCoordinates}
               soundEnabled={preferences.soundEnabled}
               showControls
               showNavigation
@@ -226,8 +262,9 @@ export function PuzzlesWorkspace() {
               canGoForward={!isViewingLive}
               onNavigate={onNavigate}
               ariaLabel="Puzzle board"
-              onMove={(move: BoardMoveEvent) => trainer.submitMove(move.uci, move.fen)}
+              onMove={handleMove}
               onToggleCoordinates={(next) => void setShowCoordinates(next)}
+              onToggleSquareCoordinates={(next) => void setShowSquareCoordinates(next)}
               onToggleSound={(next) => void setSoundEnabled(next)}
             />
             {feedback && (

@@ -1,6 +1,7 @@
+import { Chess } from 'chess.js';
 import type { Key } from 'chessground/types';
 import type { BoardArrow, BoardSquareHighlight, BrushColor } from '../domain';
-import type { ModelGameMove, OpeningMoveStep } from './types';
+import type { ModelGameMove, MoveBadge, OpeningMoveStep, OpeningThumbnail } from './types';
 
 /**
  * Compact authoring helpers for static Opening Course content.
@@ -55,19 +56,74 @@ export function highlights(spec: string): BoardSquareHighlight[] {
     });
 }
 
-/** Author one Line move: `step('Nf3', 'Develops and hits e5.', 'f3e5:r', 'e5')`. */
+export const MOVE_BADGE_LABELS: Record<MoveBadge, string> = {
+  'key-idea': 'Key idea',
+  'pawn-break': 'Pawn break',
+  'typical-trap': 'Typical trap',
+  'critical-defense': 'Critical defense',
+  'turning-point': 'Turning point',
+};
+
+/** Learn Mode extras for a Line move: the second-layer note, the rejected alternative, a badge. */
+export interface StepNotes {
+  details?: string;
+  whyNot?: string;
+  badge?: MoveBadge;
+}
+
+/**
+ * Author one Line move: `step('Nf3', 'Develops and hits e5.', 'f3e5:r', 'e5')`.
+ * Learn Mode notes go last: `step('d4', 'Strikes the centre.', 'd2d4', undefined, { badge: 'pawn-break' })`.
+ */
 export function step(
   san: string,
   explanation: string,
   arrowSpec?: string,
   highlightSpec?: string,
+  notes: StepNotes = {},
 ): OpeningMoveStep {
   return {
     san,
     explanation,
+    ...(notes.details ? { details: notes.details } : {}),
+    ...(notes.whyNot ? { whyNot: notes.whyNot } : {}),
+    ...(notes.badge ? { badge: notes.badge } : {}),
     ...(arrowSpec ? { arrows: arrows(arrowSpec) } : {}),
     ...(highlightSpec ? { highlights: highlights(highlightSpec) } : {}),
   };
+}
+
+/** Numbered movetext without spaces after move numbers: `1.e4 e5 2.Nf3`. */
+export function moveSequenceCaption(sans: readonly string[]): string {
+  return sans
+    .map((san, index) => (index % 2 === 0 ? `${Math.floor(index / 2) + 1}.${san}` : san))
+    .join(' ');
+}
+
+/**
+ * Builds an Opening Course's defining-position thumbnail from SAN moves played from the
+ * initial position. Throws on an empty or illegal sequence so bad content fails at import time.
+ */
+export function courseThumbnail(moves: readonly string[]): OpeningThumbnail {
+  if (moves.length === 0) {
+    throw new Error('Opening thumbnail needs at least one move');
+  }
+  const chess = new Chess();
+  const sans: string[] = [];
+  let lastMove: [Key, Key] | undefined;
+  for (const san of moves) {
+    let played;
+    try {
+      played = chess.move(san);
+    } catch {
+      throw new Error(
+        `Illegal thumbnail move "${san}" after ${moveSequenceCaption(sans) || 'start'}`,
+      );
+    }
+    sans.push(played.san);
+    lastMove = [played.from as Key, played.to as Key];
+  }
+  return { fen: chess.fen(), lastMove: lastMove!, caption: moveSequenceCaption(sans) };
 }
 
 export type ModelGameAnnotation =

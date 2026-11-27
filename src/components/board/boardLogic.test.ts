@@ -52,7 +52,17 @@ describe('boardLogic', () => {
     expect(result?.promotion).toBe('n');
     expect(result?.isPromotion).toBe(true);
     expect(result?.isCheck).toBe(true);
+    expect(result?.isCheckmate).toBe(false);
     expect(result?.fen).toContain('4N3/');
+  });
+
+  it('marks the Qh4# move in Fool’s Mate as checkmate', () => {
+    const beforeMate = 'rnbqkbnr/pppp1ppp/8/4p3/6P1/5P2/PPPPP2P/RNBQKBNR b KQkq g3 0 2';
+
+    expect(applyBoardMove(beforeMate, 'd8', 'h4')).toMatchObject({
+      san: 'Qh4#',
+      isCheckmate: true,
+    });
   });
 
   it('rejects illegal moves by returning null without throwing', () => {

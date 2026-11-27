@@ -4,6 +4,8 @@ export {
   RECENT_REVIEW_LIMIT,
   loadTrainingHubProgress,
   summarizeTrainingHubProgress,
+  type CheckmatePatternProgressSummary,
+  type CheckmatePatternsSummary,
   type CourseProgressSummary,
   type OpeningCoursesSummary,
   type PuzzleQuickLaunch,

@@ -9,6 +9,7 @@ import {
   type RecentGameReviewSummary,
   type TrainingHubProgress,
 } from '../hub';
+import type { CheckmatePatternsSummary } from '../hub/progressSummary';
 import type { BotProfile } from '../bots';
 import { getStorageRepository } from '../storage';
 import { useAppStore } from '../store/useAppStore';
@@ -78,8 +79,8 @@ export function TrainingHubWorkspace() {
         <span className="eyebrow">Magnum-Chess</span>
         <h1 className="text-4xl tracking-tight sm:text-5xl">Training Hub</h1>
         <p className="text-[var(--muted)]">
-          Local-first chess training. Your Game Reviews, Opening Courses, and Puzzle stats stay on
-          this device.
+          Local-first chess training. Your Game Reviews, Opening Courses, Checkmate Patterns, and
+          Puzzle stats stay on this device.
         </p>
       </div>
 
@@ -105,6 +106,7 @@ export function TrainingHubWorkspace() {
       {progress ? (
         <div className="grid gap-4 lg:grid-cols-2">
           <OpeningCoursesCard summary={progress.openings} launch={launch} />
+          <CheckmatePatternsCard summary={progress.checkmates} launch={launch} />
           <PuzzlesCard summary={progress.puzzles} launch={launch} />
           <RecentReviewsCard reviews={progress.recentReviews} launch={launch} />
           <BotsCard bots={progress.bots} launch={launch} />
@@ -212,6 +214,73 @@ function OpeningCoursesCard({
         onClick={() => launch('openings')}
       >
         <span>Browse Opening Catalog</span>
+        <ArrowRight size={15} aria-hidden="true" />
+      </button>
+    </HubCard>
+  );
+}
+
+/** The explicit `{' '}`s keep each figure a separate phrase when the card is read as plain text. */
+function CheckmatePatternsCard({
+  summary,
+  launch,
+}: {
+  summary: CheckmatePatternsSummary;
+  launch: Launch;
+}) {
+  const started = summary.learnedPatterns > 0 || summary.completedDrills > 0;
+  const metrics = [
+    { value: `${summary.learnedPatterns} / ${summary.totalPatterns}`, label: 'patterns learned' },
+    { value: `${summary.completedDrills} / ${summary.totalDrills}`, label: 'drills completed' },
+  ];
+
+  return (
+    <HubCard label="Checkmate Patterns">
+      {' '}
+      {started ? (
+        <ul className="grid grid-cols-2 gap-3" aria-label="Checkmate Pattern progress">
+          {metrics.map((metric) => (
+            <li
+              key={metric.label}
+              className="grid content-start gap-0.5 rounded-lg border border-[var(--line)] bg-[var(--raised)] p-3"
+            >
+              <span className="font-serif text-2xl text-[var(--gold)]">{metric.value}</span>{' '}
+              <span className="text-xs text-[var(--muted)]">{metric.label}</span>{' '}
+            </li>
+          ))}
+        </ul>
+      ) : (
+        <p className="text-sm text-[var(--muted)]">
+          {summary.totalPatterns} Checkmate Patterns are waiting. Study one in Learn Mode, then find
+          the finish in Drill Mode — your progress shows up here.
+        </p>
+      )}
+      {summary.bookmarked.length > 0 && (
+        <div className="grid gap-1.5">
+          <span className="text-xs text-[var(--muted)]">Bookmarked</span>
+          <ul className="flex flex-wrap gap-1.5" aria-label="Bookmarked Checkmate Patterns">
+            {summary.bookmarked.map((pattern) => (
+              <li key={pattern.patternId}>
+                <button
+                  type="button"
+                  className="quiet-btn"
+                  aria-label={`Open ${pattern.name}`}
+                  onClick={() => launch('checkmates', { patternId: pattern.patternId })}
+                >
+                  <Bookmark size={13} aria-hidden="true" />
+                  <span>{pattern.name}</span>
+                </button>
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
+      <button
+        type="button"
+        className="quiet-btn justify-self-start"
+        onClick={() => launch('checkmates')}
+      >
+        <span>Browse Checkmate Catalog</span>
         <ArrowRight size={15} aria-hidden="true" />
       </button>
     </HubCard>

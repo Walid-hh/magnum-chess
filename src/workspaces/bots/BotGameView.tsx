@@ -4,7 +4,9 @@ import { Flag, Lightbulb, LineChart, Loader2, RefreshCw, Repeat, Undo2, Users } 
 import { plyFromFen } from '../../analysis';
 import { canTakeBack, currentFen, type BotSessionState, type GameResult } from '../../bots';
 import { ChessBoard, type NavigationDirection } from '../../components/board';
+import { soundKindFromSan } from '../../components/board/boardLogic';
 import type { BoardArrow, BoardOrientation } from '../../domain';
+import { playChessSound } from '../../lib/sound';
 import { useAppStore } from '../../store/useAppStore';
 import { BotSkillTags } from './BotSelector';
 import type { BotGame } from './useBotGame';
@@ -76,6 +78,7 @@ export function BotGameView({
 }: BotGameViewProps) {
   const preferences = useAppStore((s) => s.preferences);
   const setShowCoordinates = useAppStore((s) => s.setShowCoordinates);
+  const setShowSquareCoordinates = useAppStore((s) => s.setShowSquareCoordinates);
   const setSoundEnabled = useAppStore((s) => s.setSoundEnabled);
   const [orientation, setOrientation] = useState<BoardOrientation>(session.playerSide);
 
@@ -102,9 +105,15 @@ export function BotGameView({
             : direction === 'next'
               ? shownPly + 1
               : totalPlies;
+      const nextPly = Math.min(target, totalPlies);
+      if ((direction === 'prev' || direction === 'next') && nextPly !== shownPly) {
+        // The cue describes the move that led to the position now shown.
+        const san = session.moves[nextPly - 1]?.san ?? '';
+        playChessSound(soundKindFromSan(san), preferences.soundEnabled);
+      }
       setReview(target >= totalPlies ? null : { moves: session.moves, ply: target });
     },
-    [session.moves, shownPly, totalPlies],
+    [session.moves, shownPly, totalPlies, preferences.soundEnabled],
   );
 
   const last = shownPly > 0 ? session.moves[shownPly - 1] : undefined;
@@ -147,6 +156,7 @@ export function BotGameView({
         lastMove={lastMove}
         arrows={arrows}
         showCoordinates={preferences.showCoordinates}
+        showSquareCoordinates={preferences.showSquareCoordinates}
         soundEnabled={preferences.soundEnabled}
         showControls
         showNavigation
@@ -160,6 +170,7 @@ export function BotGameView({
         }
         onOrientationChange={setOrientation}
         onToggleCoordinates={(next) => void setShowCoordinates(next)}
+        onToggleSquareCoordinates={(next) => void setShowSquareCoordinates(next)}
         onToggleSound={(next) => void setSoundEnabled(next)}
       />
 

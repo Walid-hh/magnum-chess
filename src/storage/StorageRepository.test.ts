@@ -1,9 +1,16 @@
-import { beforeEach, describe, expect, it } from 'vitest';
-import type { GameReviewRecord, OpeningProgress } from '../domain';
+import { openDB } from 'idb';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import type { CheckmateProgress, GameReviewRecord, OpeningProgress, PuzzleStats } from '../domain';
 import { createBrowserStorage, PREFERENCES_STORAGE_KEY } from './browserStorage';
 import { createMemoryStorage } from './memoryStorage';
 import type { StorageRepository } from './StorageRepository';
-import { markLineDrilled, markLineLearned, toggleCourseBookmark } from '../openings/progress';
+import {
+  emptyOpeningProgress,
+  markLineDrilled,
+  markLineLearned,
+  recordQuizMastery,
+  toggleCourseBookmark,
+} from '../openings/progress';
 
 const sampleReview = (overrides: Partial<GameReviewRecord> = {}): GameReviewRecord => ({
   id: 'review-1',
@@ -51,6 +58,7 @@ describe.each(adapters)('StorageRepository ($name)', ({ create }) => {
     expect(defaults).toEqual({
       theme: 'dark',
       showCoordinates: true,
+      showSquareCoordinates: false,
       soundEnabled: true,
       defaultBoardOrientation: 'white',
     });
@@ -59,6 +67,7 @@ describe.each(adapters)('StorageRepository ($name)', ({ create }) => {
     expect(updated).toEqual({
       theme: 'light',
       showCoordinates: true,
+      showSquareCoordinates: false,
       soundEnabled: false,
       defaultBoardOrientation: 'white',
     });
@@ -88,14 +97,14 @@ describe.each(adapters)('StorageRepository ($name)', ({ create }) => {
 
   it('persists Opening Course bookmarks and drill progress independently per course', async () => {
     const italian: OpeningProgress = {
-      courseId: 'italian-game',
+      ...emptyOpeningProgress('italian-game'),
       bookmarked: true,
       completedLineIds: ['giuoco-piano'],
       drilledLineIds: ['giuoco-piano'],
       lastStudiedAt: '2026-01-03T09:00:00.000Z',
     };
     const sicilian: OpeningProgress = {
-      courseId: 'sicilian-najdorf',
+      ...emptyOpeningProgress('sicilian-najdorf'),
       bookmarked: false,
       completedLineIds: ['main-line'],
       drilledLineIds: [],
@@ -121,6 +130,34 @@ describe.each(adapters)('StorageRepository ($name)', ({ create }) => {
       bookmarked: true,
       completedLineIds: ['giuoco-piano'],
       drilledLineIds: ['evans'],
+    });
+  });
+
+  it('keeps overlapping bookmark, learned and drilled updates to one Checkmate Pattern', async () => {
+    const patternId = 'back-rank-mate';
+    await storage.saveCheckmateProgress({
+      patternId,
+      bookmarked: false,
+      learned: false,
+      drilledExerciseIds: ['exercise-1'],
+    });
+
+    await Promise.all([
+      storage.updateCheckmateProgress(patternId, (current) => ({ ...current, bookmarked: true })),
+      storage.updateCheckmateProgress(patternId, (current) => ({ ...current, learned: true })),
+      storage.updateCheckmateProgress(patternId, (current) => ({
+        ...current,
+        drilledExerciseIds: [...current.drilledExerciseIds, 'exercise-2'],
+        lastStudiedAt: '2026-01-04T10:00:00.000Z',
+      })),
+    ]);
+
+    expect(await storage.getCheckmateProgress(patternId)).toEqual({
+      patternId,
+      bookmarked: true,
+      learned: true,
+      drilledExerciseIds: ['exercise-1', 'exercise-2'],
+      lastStudiedAt: '2026-01-04T10:00:00.000Z',
     });
   });
 
@@ -164,6 +201,49 @@ describe('createBrowserStorage resilience', () => {
     localStorage.clear();
   });
 
+  it('defaults legacy Square Coords to off while preserving saved preferences', async () => {
+    const legacy = {
+      theme: 'light',
+      showCoordinates: true,
+      soundEnabled: false,
+      defaultBoardOrientation: 'black',
+    };
+    localStorage.setItem(PREFERENCES_STORAGE_KEY, JSON.stringify(legacy));
+
+    expect(await createBrowserStorage().getPreferences()).toEqual({
+      ...legacy,
+      showSquareCoordinates: false,
+    });
+  });
+
+  it('persists each combination of Coords and Square Coords across repository instances', async () => {
+    const storage = createBrowserStorage();
+
+    await storage.savePreferences({ showSquareCoordinates: true });
+    expect(await createBrowserStorage().getPreferences()).toMatchObject({
+      showCoordinates: true,
+      showSquareCoordinates: true,
+    });
+
+    await storage.savePreferences({ showCoordinates: false });
+    expect(await createBrowserStorage().getPreferences()).toMatchObject({
+      showCoordinates: false,
+      showSquareCoordinates: true,
+    });
+
+    await storage.savePreferences({ showSquareCoordinates: false });
+    expect(await createBrowserStorage().getPreferences()).toMatchObject({
+      showCoordinates: false,
+      showSquareCoordinates: false,
+    });
+
+    await storage.savePreferences({ showCoordinates: true });
+    expect(await createBrowserStorage().getPreferences()).toMatchObject({
+      showCoordinates: true,
+      showSquareCoordinates: false,
+    });
+  });
+
   it('recovers cleanly from corrupt localStorage preference payloads', async () => {
     localStorage.setItem(PREFERENCES_STORAGE_KEY, '{not-valid-json');
     const storage = createBrowserStorage({ dbName: `magnum-corrupt-${crypto.randomUUID()}` });
@@ -171,9 +251,229 @@ describe('createBrowserStorage resilience', () => {
     expect(await storage.getPreferences()).toEqual({
       theme: 'dark',
       showCoordinates: true,
+      showSquareCoordinates: false,
       soundEnabled: true,
       defaultBoardOrientation: 'white',
     });
+  });
+
+  it.each([
+    { kind: 'legacy', fields: {}, expectedIds: [] },
+    {
+      kind: 'invalid mastery field',
+      fields: { masteredQuizQuestionIds: 'develop-knight' },
+      expectedIds: [],
+    },
+    {
+      kind: 'mixed mastery entries',
+      fields: { masteredQuizQuestionIds: ['develop-knight', 42, 'develop-knight', 'claim-centre'] },
+      expectedIds: ['develop-knight', 'claim-centre'],
+    },
+  ])(
+    'normalizes $kind without losing existing Opening Course progress',
+    async ({ fields, expectedIds }) => {
+      const storage = createBrowserStorage({ dbName: `magnum-mastery-${crypto.randomUUID()}` });
+      const progress = {
+        courseId: 'italian-game',
+        bookmarked: true,
+        completedLineIds: ['giuoco-piano'],
+        drilledLineIds: ['evans'],
+      };
+      await storage.saveOpeningProgress({ ...progress, ...fields } as OpeningProgress);
+
+      expect(await storage.getOpeningProgress(progress.courseId)).toEqual({
+        ...progress,
+        masteredQuizQuestionIds: expectedIds,
+      });
+    },
+  );
+
+  it('persists an idempotent union of mastered questions and refreshes last studied time', async () => {
+    const storage = createBrowserStorage({ dbName: `magnum-union-${crypto.randomUUID()}` });
+    const courseId = 'italian-game';
+    const previousProgress = {
+      ...emptyOpeningProgress(courseId),
+      bookmarked: true,
+      completedLineIds: ['giuoco-piano'],
+      drilledLineIds: ['evans'],
+      lastStudiedAt: '2026-01-01T10:00:00.000Z',
+    };
+    await storage.saveOpeningProgress(previousProgress);
+
+    vi.useFakeTimers({ toFake: ['Date'] });
+    try {
+      vi.setSystemTime(new Date('2026-01-02T10:00:00.000Z'));
+      await recordQuizMastery(storage, courseId, ['develop-knight', 'advance-pawn']);
+      vi.setSystemTime(new Date('2026-01-03T10:00:00.000Z'));
+      await recordQuizMastery(storage, courseId, [
+        'develop-knight',
+        'claim-centre',
+        'claim-centre',
+      ]);
+
+      expect(await storage.getOpeningProgress(courseId)).toEqual({
+        ...previousProgress,
+        masteredQuizQuestionIds: ['develop-knight', 'advance-pawn', 'claim-centre'],
+        lastStudiedAt: '2026-01-03T10:00:00.000Z',
+      });
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+});
+
+describe('Checkmate Pattern storage', () => {
+  it('upgrades an existing IndexedDB v1 database in place and persists Checkmate Pattern progress', async () => {
+    const dbName = `magnum-upgrade-${crypto.randomUUID()}`;
+    const review = sampleReview();
+    const opening = {
+      courseId: 'italian-game',
+      bookmarked: true,
+      completedLineIds: ['giuoco-piano'],
+      drilledLineIds: ['evans'],
+      lastStudiedAt: '2026-01-03T09:00:00.000Z',
+    };
+    const puzzles: PuzzleStats = {
+      solvedClean: 2,
+      solvedAssisted: 1,
+      failedAttempts: 1,
+      currentStreak: 1,
+      bestStreak: 2,
+      solvedPuzzleIds: ['p-1', 'p-2'],
+      assistedPuzzleIds: ['p-3'],
+      lastPlayedAt: '2026-01-04T10:00:00.000Z',
+    };
+    const legacyDb = await openDB(dbName, 1, {
+      upgrade(db) {
+        db.createObjectStore('gameReviews', { keyPath: 'id' }).createIndex(
+          'by-updatedAt',
+          'updatedAt',
+        );
+        db.createObjectStore('openingProgress', { keyPath: 'courseId' });
+        db.createObjectStore('puzzleStats');
+      },
+    });
+    try {
+      const tx = legacyDb.transaction(
+        ['gameReviews', 'openingProgress', 'puzzleStats'],
+        'readwrite',
+      );
+      await Promise.all([
+        tx.objectStore('gameReviews').put(review),
+        tx.objectStore('openingProgress').put(opening),
+        tx.objectStore('puzzleStats').put(puzzles, 'singleton'),
+        tx.done,
+      ]);
+    } finally {
+      legacyDb.close();
+    }
+
+    const storage = createBrowserStorage({ dbName });
+    expect(await storage.listGameReviews()).toEqual([review]);
+    expect(await storage.listOpeningProgress()).toEqual([
+      { ...opening, masteredQuizQuestionIds: [] },
+    ]);
+    expect(await storage.getPuzzleStats()).toEqual(puzzles);
+    const upgradedDb = await openDB(dbName);
+    const upgradedVersion = upgradedDb.version;
+    upgradedDb.close();
+    expect(upgradedVersion).toBe(2);
+
+    const progress: CheckmateProgress = {
+      patternId: 'smothered-mate',
+      bookmarked: true,
+      learned: true,
+      drilledExerciseIds: ['exercise-1'],
+      lastStudiedAt: '2026-01-05T10:00:00.000Z',
+    };
+    expect(await storage.getCheckmateProgress(progress.patternId)).toBeNull();
+    await storage.saveCheckmateProgress(progress);
+
+    const reopened = createBrowserStorage({ dbName });
+    expect(await reopened.listCheckmateProgress()).toEqual([progress]);
+    expect(await reopened.getCheckmateProgress(progress.patternId)).toEqual(progress);
+  });
+
+  it('keeps Checkmate Pattern progress in memory when a v1 connection blocks the upgrade', async () => {
+    const dbName = `magnum-blocked-${crypto.randomUUID()}`;
+    const legacyDb = await openDB(dbName, 1);
+    const storage = createBrowserStorage({ dbName });
+    const progress: CheckmateProgress = {
+      patternId: 'back-rank-mate',
+      bookmarked: true,
+      learned: false,
+      drilledExerciseIds: [],
+    };
+
+    try {
+      expect(await storage.listCheckmateProgress()).toEqual([]);
+      await storage.saveCheckmateProgress(progress);
+    } finally {
+      legacyDb.close();
+    }
+
+    expect(await createBrowserStorage({ dbName }).listCheckmateProgress()).toEqual([]);
+    expect(await storage.listCheckmateProgress()).toEqual([progress]);
+  });
+
+  it('releases the repository v2 connection when another tab upgrades to v3', async () => {
+    const dbName = `magnum-versionchange-${crypto.randomUUID()}`;
+    const storage = createBrowserStorage({ dbName });
+    await storage.listCheckmateProgress();
+
+    const upgraded = await new Promise<number>((resolve, reject) => {
+      const request = indexedDB.open(dbName, 3);
+      request.onblocked = () => reject(new Error('The v2 connection blocked the v3 upgrade'));
+      request.onerror = () => reject(request.error);
+      request.onsuccess = () => {
+        const db = request.result;
+        db.close();
+        resolve(db.version);
+      };
+    });
+    expect(upgraded).toBe(3);
+  });
+
+  const corruptProgress = {
+    patternId: 'back-rank-mate',
+    bookmarked: 'false',
+    drilledExerciseIds: ['exercise-1', 42],
+    lastStudiedAt: 42,
+  };
+
+  it.each([
+    {
+      name: 'memory storage',
+      seed: async () =>
+        createMemoryStorage({
+          checkmateProgress: [corruptProgress as unknown as CheckmateProgress],
+        }),
+    },
+    {
+      name: 'browser storage',
+      seed: async () => {
+        const dbName = `magnum-corrupt-checkmate-${crypto.randomUUID()}`;
+        const storage = createBrowserStorage({ dbName });
+        await storage.getPuzzleStats();
+        const db = await openDB(dbName);
+        try {
+          await db.put('checkmateProgress', corruptProgress);
+        } finally {
+          db.close();
+        }
+        return storage;
+      },
+    },
+  ])('normalizes partial and corrupt Checkmate Pattern progress in $name', async ({ seed }) => {
+    const storage = await seed();
+    const expected = {
+      patternId: 'back-rank-mate',
+      bookmarked: false,
+      learned: false,
+      drilledExerciseIds: ['exercise-1'],
+    };
+    expect(await storage.getCheckmateProgress('back-rank-mate')).toStrictEqual(expected);
+    expect(await storage.listCheckmateProgress()).toStrictEqual([expected]);
   });
 });
 
@@ -193,6 +493,31 @@ describe('createBrowserStorage IndexedDB failures', () => {
 
     await storage.saveGameReview(sampleReview());
     expect((await storage.listGameReviews()).map((r) => r.id)).toEqual(['review-1']);
+  });
+
+  it('rejects an aborted mastery write while preserving committed Opening Course progress', async () => {
+    const storage = createBrowserStorage({ dbName: `magnum-abort-${crypto.randomUUID()}` });
+    const courseId = 'italian-game';
+    await toggleCourseBookmark(storage, courseId);
+    const previous = await recordQuizMastery(storage, courseId, ['previous-question']);
+
+    const put = IDBObjectStore.prototype.put;
+    const abortWrite = vi.spyOn(IDBObjectStore.prototype, 'put').mockImplementationOnce(function (
+      this: IDBObjectStore,
+      value: unknown,
+    ) {
+      const request = put.call(this, value);
+      this.transaction.abort();
+      return request;
+    });
+    try {
+      await expect(recordQuizMastery(storage, courseId, ['new-question'])).rejects.toMatchObject({
+        name: 'AbortError',
+      });
+      expect(await storage.getOpeningProgress(courseId)).toEqual(previous);
+    } finally {
+      abortWrite.mockRestore();
+    }
   });
 
   it('fills missing Line progress arrays on legacy stored records', async () => {

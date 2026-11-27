@@ -2,7 +2,9 @@ import { useEffect, useRef, useState } from 'react';
 import { CheckCircle2, Lightbulb, RotateCcw, Swords, Undo2 } from 'lucide-react';
 import { movesToPgn } from '../../bots';
 import { ChessBoard, type BoardMoveEvent } from '../../components/board';
+import { soundKindFromSan } from '../../components/board/boardLogic';
 import { STARTING_FEN, type BoardArrow, type BoardOrientation } from '../../domain';
+import { playChessSound } from '../../lib/sound';
 import {
   createDrillSession,
   getDrillView,
@@ -14,6 +16,9 @@ import {
   type OpeningCourse,
 } from '../../openings';
 import { useAppStore } from '../../store/useAppStore';
+
+/** Keeps the opponent's reply cue audibly apart from the cue of the player's own move. */
+const REPLY_SOUND_DELAY_MS = 250;
 
 export interface OpeningDrillPanelProps {
   course: OpeningCourse;
@@ -37,6 +42,7 @@ export function OpeningDrillPanel({
 }: OpeningDrillPanelProps) {
   const preferences = useAppStore((s) => s.preferences);
   const setShowCoordinates = useAppStore((s) => s.setShowCoordinates);
+  const setShowSquareCoordinates = useAppStore((s) => s.setShowSquareCoordinates);
   const setSoundEnabled = useAppStore((s) => s.setSoundEnabled);
   const navigateWithHandoff = useAppStore((s) => s.navigateWithHandoff);
 
@@ -54,6 +60,16 @@ export function OpeningDrillPanel({
       onDrillCompleted(session);
     }
   }, [onDrillCompleted, session, view.isComplete]);
+
+  const replySoundTimersRef = useRef(new Set<number>());
+  const cancelReplySounds = () => {
+    replySoundTimersRef.current.forEach((timer) => window.clearTimeout(timer));
+    replySoundTimersRef.current.clear();
+  };
+  useEffect(() => {
+    const timers = replySoundTimersRef.current;
+    return () => timers.forEach((timer) => window.clearTimeout(timer));
+  }, []);
 
   /** Spar against a Bot from the drilled Line's final position, keeping the Line as history. */
   const sparVsBot = () => {
@@ -77,6 +93,22 @@ export function OpeningDrillPanel({
         : null,
     );
     setSession(next);
+
+    if (next.lastVerdict === 'wrong') {
+      playChessSound('error', preferences.soundEnabled);
+      return false;
+    }
+    // Any ply beyond the player's own move is the opponent's automatic reply.
+    const reply = next.ply > session.ply + 1 ? next.plies[next.ply - 1] : undefined;
+    if (reply) {
+      // A follow-up move leaves this pending: the reply is already on the board.
+      const timer = window.setTimeout(() => {
+        replySoundTimersRef.current.delete(timer);
+        const { soundEnabled } = useAppStore.getState().preferences;
+        playChessSound(soundKindFromSan(reply.san), soundEnabled);
+      }, REPLY_SOUND_DELAY_MS);
+      replySoundTimersRef.current.add(timer);
+    }
   };
 
   const retry = () => {
@@ -90,6 +122,7 @@ export function OpeningDrillPanel({
   };
 
   const restart = () => {
+    cancelReplySounds();
     reported.current = false;
     setWrongMove(null);
     setSession((current) => restartDrill(current));
@@ -106,12 +139,14 @@ export function OpeningDrillPanel({
         arrows={wrongMove ? [wrongMove.arrow] : view.arrows}
         highlights={view.highlights}
         showCoordinates={preferences.showCoordinates}
+        showSquareCoordinates={preferences.showSquareCoordinates}
         soundEnabled={preferences.soundEnabled}
         showControls
         ariaLabel={`${course.name} Drill Mode board`}
         onMove={handleMove}
         onOrientationChange={setOrientation}
         onToggleCoordinates={(next) => void setShowCoordinates(next)}
+        onToggleSquareCoordinates={(next) => void setShowSquareCoordinates(next)}
         onToggleSound={(next) => void setSoundEnabled(next)}
       />
 

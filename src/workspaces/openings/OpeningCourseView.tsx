@@ -1,54 +1,77 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import {
+  useCallback,
+  useEffect,
+  useId,
+  useMemo,
+  useRef,
+  useState,
+  type KeyboardEvent,
+} from 'react';
 import { ArrowLeft, CheckCircle2, Microscope, Swords, Target } from 'lucide-react';
 import { ChessBoard, type NavigationDirection } from '../../components/board';
+import { soundKindFromSan } from '../../components/board/boardLogic';
 import type { BoardOrientation, OpeningProgress, WorkspaceId } from '../../domain';
+import { playChessSound } from '../../lib/sound';
 import {
   createOpeningSession,
   getSessionView,
   goToPly,
   isLineCompleted,
+  MOVE_BADGE_LABELS,
   moveLabel,
   navigateSession,
   type DrillSession,
   type OpeningCourse,
+  type OpeningMoveStep,
+  type OpeningSession,
+  type QuizLineFilter,
 } from '../../openings';
 import { useAppStore } from '../../store/useAppStore';
 import { BookmarkButton, CourseTags } from './CourseBadges';
 import { OpeningDrillPanel } from './OpeningDrillPanel';
+import { OpeningMoveQuizPanel } from './OpeningMoveQuizPanel';
 
-type CourseMode = 'learn' | 'drill' | 'model-game';
+type CourseMode = 'learn' | 'drill' | 'quiz' | 'model-game';
 
 const MODE_OPTIONS: Array<{ value: CourseMode; label: string }> = [
   { value: 'learn', label: 'Learn Mode' },
   { value: 'drill', label: 'Drill Mode' },
+  { value: 'quiz', label: 'Opening Move Quiz' },
   { value: 'model-game', label: 'Model Game' },
 ];
 
 const MODE_EYEBROW: Record<CourseMode, string> = {
   learn: 'Learn Mode',
   drill: 'Drill Mode',
+  quiz: 'Opening Move Quiz',
   'model-game': 'Learn Mode · Model Game',
 };
 
 export interface OpeningCourseViewProps {
   course: OpeningCourse;
   progress?: OpeningProgress;
+  quizSaveFailed?: boolean;
   onBack: () => void;
   onToggleBookmark: () => void;
   onLineLearned: (lineId: string) => void;
   onDrillCompleted: (session: DrillSession) => void;
+  /** Called with Opening Move Quiz questions the moment they are answered correctly. */
+  onQuizMastered?: (questionIds: string[]) => void;
 }
 
 export function OpeningCourseView({
   course,
   progress,
+  quizSaveFailed,
   onBack,
   onToggleBookmark,
   onLineLearned,
   onDrillCompleted,
+  onQuizMastered,
 }: OpeningCourseViewProps) {
   const preferences = useAppStore((s) => s.preferences);
   const setShowCoordinates = useAppStore((s) => s.setShowCoordinates);
+  const setShowSquareCoordinates = useAppStore((s) => s.setShowSquareCoordinates);
   const setSoundEnabled = useAppStore((s) => s.setSoundEnabled);
   const navigateWithHandoff = useAppStore((s) => s.navigateWithHandoff);
 
@@ -56,6 +79,9 @@ export function OpeningCourseView({
   const [lineId, setLineId] = useState(course.lines[0]?.id ?? '');
   const [session, setSession] = useState(() => createOpeningSession(course));
   const [orientation, setOrientation] = useState<BoardOrientation>(course.side);
+  const [referenceTab, setReferenceTab] = useState<ReferenceTab>('plan');
+  const [quizFilter, setQuizFilter] = useState<QuizLineFilter>('all');
+  const [focusQuizFilter, setFocusQuizFilter] = useState(false);
 
   const view = getSessionView(session);
   const learnedLineIds = useMemo(
@@ -66,9 +92,17 @@ export function OpeningCourseView({
     () => new Set(progress?.drilledLineIds ?? []),
     [progress?.drilledLineIds],
   );
+  const quizTotal = course.quiz?.length ?? 0;
+  const quizMastered = useMemo(() => {
+    const mastered = new Set(progress?.masteredQuizQuestionIds ?? []);
+    return (course.quiz ?? []).filter((question) => mastered.has(question.id)).length;
+  }, [course.quiz, progress?.masteredQuizQuestionIds]);
   const { source } = session;
   const activeLine =
     source.kind === 'line' ? course.lines.find((line) => line.id === source.lineId) : undefined;
+
+  const step: OpeningMoveStep | undefined =
+    activeLine && view.ply > 0 ? activeLine.moves[view.ply - 1] : undefined;
 
   const lineCompleted = isLineCompleted(session);
   const reportedLineIds = useRef(new Set<string>());
@@ -83,7 +117,13 @@ export function OpeningCourseView({
     onLineLearned(activeLine.id);
   }, [activeLine, lineCompleted, learnedLineIds, onLineLearned]);
 
+  const startQuiz = (filter: QuizLineFilter, focusFilter = false) => {
+    setQuizFilter(filter);
+    setFocusQuizFilter(focusFilter);
+  };
+
   const selectMode = (next: CourseMode) => {
+    if (next === 'quiz' && mode !== 'quiz') startQuiz('all');
     setMode(next);
     if (next === 'model-game') {
       setSession(createOpeningSession(course, { kind: 'model-game' }));
@@ -102,9 +142,30 @@ export function OpeningCourseView({
   const lineIndex = course.lines.findIndex((line) => line.id === lineId);
   const nextLine = course.lines[lineIndex + 1];
 
-  const handleNavigate = useCallback((direction: NavigationDirection) => {
-    setSession((current) => navigateSession(current, direction));
-  }, []);
+  /** Cue for a single-step move, describing the move that led to the position now shown. */
+  const playStepSound = useCallback(
+    (next: OpeningSession) => {
+      if (next.ply === session.ply) return;
+      const san = next.plies[next.ply - 1]?.san ?? '';
+      playChessSound(soundKindFromSan(san), preferences.soundEnabled);
+    },
+    [session.ply, preferences.soundEnabled],
+  );
+
+  const handleNavigate = useCallback(
+    (direction: NavigationDirection) => {
+      if (direction === 'prev' || direction === 'next') {
+        playStepSound(navigateSession(session, direction));
+      }
+      setSession((current) => navigateSession(current, direction));
+    },
+    [session, playStepSound],
+  );
+
+  const selectPly = (ply: number) => {
+    playStepSound(goToPly(session, ply));
+    setSession((current) => goToPly(current, ply));
+  };
 
   const handoffTo = (workspace: WorkspaceId) => {
     const sourceLabel = activeLine ? activeLine.name : `Model Game: ${course.modelGame.title}`;
@@ -118,6 +179,10 @@ export function OpeningCourseView({
   };
 
   const showingModelGame = mode === 'model-game';
+  const handleQuestionMastered = useCallback(
+    (questionId: string) => onQuizMastered?.([questionId]),
+    [onQuizMastered],
+  );
 
   return (
     <div className="grid gap-5">
@@ -159,10 +224,11 @@ export function OpeningCourseView({
         <p className="text-xs text-[var(--muted)]">
           {learnedLineIds.size} / {course.lines.length} Lines learned · {drilledLineIds.size} /{' '}
           {course.lines.length} drilled
+          {quizTotal > 0 && ` · Quiz: ${quizMastered} / ${quizTotal}`}
         </p>
       </div>
 
-      {!showingModelGame && (
+      {(mode === 'learn' || mode === 'drill') && (
         <div className="flex flex-wrap gap-1.5" role="group" aria-label="Lines">
           {course.lines.map((line) => (
             <button
@@ -184,7 +250,21 @@ export function OpeningCourseView({
         </div>
       )}
 
-      {mode === 'drill' ? (
+      {quizSaveFailed && (
+        <p role="status" className="text-sm text-[var(--muted)]">
+          Some quiz mastery could not be saved. You can keep practicing.
+        </p>
+      )}
+      {mode === 'quiz' ? (
+        <OpeningMoveQuizPanel
+          key={quizFilter}
+          course={course}
+          lineFilter={quizFilter}
+          focusLineFilter={focusQuizFilter}
+          onLineFilterChange={(filter) => startQuiz(filter, true)}
+          onQuestionMastered={handleQuestionMastered}
+        />
+      ) : mode === 'drill' ? (
         <OpeningDrillPanel
           key={lineId}
           course={course}
@@ -202,6 +282,7 @@ export function OpeningCourseView({
             arrows={view.arrows}
             highlights={view.highlights}
             showCoordinates={preferences.showCoordinates}
+            showSquareCoordinates={preferences.showSquareCoordinates}
             soundEnabled={preferences.soundEnabled}
             enableKeyboardNavigation
             showControls
@@ -212,6 +293,7 @@ export function OpeningCourseView({
             onNavigate={handleNavigate}
             onOrientationChange={setOrientation}
             onToggleCoordinates={(next) => void setShowCoordinates(next)}
+            onToggleSquareCoordinates={(next) => void setShowSquareCoordinates(next)}
             onToggleSound={(next) => void setSoundEnabled(next)}
           />
 
@@ -242,18 +324,35 @@ export function OpeningCourseView({
               aria-label="Move explanation"
               aria-live="polite"
             >
-              <p className="text-xs text-[var(--muted)]">
-                Move {view.ply} of {view.totalPlies}
-                {lineCompleted ? ' · Line learned' : ''}
-              </p>
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <p className="text-xs text-[var(--muted)]">
+                  Move {view.ply} of {view.totalPlies}
+                  {lineCompleted ? ' · Line learned' : ''}
+                </p>
+                {step?.badge && (
+                  <span className="move-badge">
+                    <span className="badge-dot" aria-hidden="true" />
+                    {MOVE_BADGE_LABELS[step.badge]}
+                  </span>
+                )}
+              </div>
               {view.san ? (
                 <>
-                  <p className="mt-1 font-semibold">
+                  <p className="mt-1 text-sm font-semibold text-[var(--muted)]">
                     {view.moveLabel} {view.san}
                   </p>
-                  <p className="mt-1 text-sm">
+                  <p className="mt-1 text-base font-semibold">
                     {view.explanation ?? 'Continue stepping through the game.'}
                   </p>
+                  {step?.details && (
+                    <p className="mt-2 text-sm text-[var(--muted)]">{step.details}</p>
+                  )}
+                  {step?.whyNot && (
+                    <div className="mt-3 border-t border-[var(--line)] pt-2">
+                      <p className="text-xs font-semibold">Why not?</p>
+                      <p className="mt-0.5 text-xs text-[var(--muted)]">{step.whyNot}</p>
+                    </div>
+                  )}
                 </>
               ) : (
                 <p className="mt-1 text-sm text-[var(--muted)]">
@@ -270,12 +369,35 @@ export function OpeningCourseView({
                   type="button"
                   className="quiet-btn min-h-0 px-2 py-1 text-xs"
                   aria-pressed={view.ply === index + 1}
-                  onClick={() => setSession((current) => goToPly(current, index + 1))}
+                  onClick={() => selectPly(index + 1)}
                 >
                   {moveLabel(index)} {ply.san}
+                  {activeLine?.moves[index]?.badge && (
+                    <span
+                      className="badge-dot"
+                      role="img"
+                      aria-label={MOVE_BADGE_LABELS[activeLine.moves[index].badge]}
+                      title={MOVE_BADGE_LABELS[activeLine.moves[index].badge]}
+                    />
+                  )}
                 </button>
               ))}
             </div>
+
+            {mode === 'learn' && lineCompleted && activeLine && quizTotal > 0 && (
+              <div className="border-t border-[var(--line)] pt-3">
+                <button
+                  type="button"
+                  className="primary-btn"
+                  onClick={() => {
+                    startQuiz(activeLine.id, true);
+                    setMode('quiz');
+                  }}
+                >
+                  Quiz this Line →
+                </button>
+              </div>
+            )}
 
             <div className="flex flex-wrap gap-2 border-t border-[var(--line)] pt-3">
               <button type="button" className="quiet-btn" onClick={() => handoffTo('bots')}>
@@ -291,34 +413,162 @@ export function OpeningCourseView({
         </div>
       )}
 
-      <section className="surface-card grid gap-3" aria-label="Plan">
-        <div>
-          <span className="eyebrow">Plan</span>
-          <p className="mt-1">{course.plan.summary}</p>
-        </div>
-        <div className="grid gap-4 md:grid-cols-3">
-          <div>
-            <h3 className="font-semibold">Strategic goals</h3>
-            <ul className="mt-1 list-disc pl-5 text-sm text-[var(--muted)]">
-              {course.plan.strategicGoals.map((goal) => (
-                <li key={goal}>{goal}</li>
-              ))}
-            </ul>
-          </div>
-          <div>
-            <h3 className="font-semibold">Pawn structure</h3>
-            <p className="mt-1 text-sm text-[var(--muted)]">{course.plan.pawnStructure}</p>
-          </div>
-          <div>
-            <h3 className="font-semibold">Key ideas</h3>
-            <ul className="mt-1 list-disc pl-5 text-sm text-[var(--muted)]">
-              {course.plan.keyIdeas.map((idea) => (
-                <li key={idea}>{idea}</li>
-              ))}
-            </ul>
-          </div>
-        </div>
-      </section>
+      {(mode === 'learn' || mode === 'model-game') && (
+        <OpeningReference course={course} tab={referenceTab} onTabChange={setReferenceTab} />
+      )}
     </div>
+  );
+}
+
+type ReferenceTab = 'plan' | 'pieces' | 'counterplay' | 'history';
+
+const REFERENCE_TABS: Array<{ value: ReferenceTab; label: string }> = [
+  { value: 'plan', label: 'Plan' },
+  { value: 'pieces', label: 'Piece Placement' },
+  { value: 'counterplay', label: 'Counterplay & Traps' },
+  { value: 'history', label: 'History' },
+];
+
+interface OpeningReferenceProps {
+  course: OpeningCourse;
+  tab: ReferenceTab;
+  onTabChange: (tab: ReferenceTab) => void;
+}
+
+/** The Opening Course's reference card: its Plan, piece placement, counterplay and history. */
+function OpeningReference({ course, tab, onTabChange }: OpeningReferenceProps) {
+  const id = useId();
+  const tabRefs = useRef<Array<HTMLButtonElement | null>>([]);
+  const activeIndex = REFERENCE_TABS.findIndex((option) => option.value === tab);
+
+  const handleKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
+    const last = REFERENCE_TABS.length - 1;
+    const target =
+      event.key === 'ArrowRight'
+        ? activeIndex === last
+          ? 0
+          : activeIndex + 1
+        : event.key === 'ArrowLeft'
+          ? activeIndex === 0
+            ? last
+            : activeIndex - 1
+          : event.key === 'Home'
+            ? 0
+            : event.key === 'End'
+              ? last
+              : null;
+    if (target === null) return;
+    event.preventDefault();
+    // Stop the board's own arrow-key navigation from also handling the key.
+    event.stopPropagation();
+    onTabChange(REFERENCE_TABS[target]!.value);
+    tabRefs.current[target]?.focus();
+  };
+
+  return (
+    <section className="surface-card grid p-0" aria-label="Opening reference">
+      <div
+        className="ref-tabs"
+        role="tablist"
+        aria-label="Opening reference"
+        onKeyDown={handleKeyDown}
+      >
+        {REFERENCE_TABS.map((option, index) => (
+          <button
+            key={option.value}
+            ref={(element) => {
+              tabRefs.current[index] = element;
+            }}
+            type="button"
+            role="tab"
+            id={`${id}-tab-${option.value}`}
+            className="ref-tab"
+            aria-selected={tab === option.value}
+            aria-controls={`${id}-panel`}
+            tabIndex={tab === option.value ? 0 : -1}
+            onClick={() => onTabChange(option.value)}
+          >
+            {option.label}
+          </button>
+        ))}
+      </div>
+      <div
+        className="ref-panel grid gap-4 px-[18px] py-4"
+        role="tabpanel"
+        id={`${id}-panel`}
+        aria-labelledby={`${id}-tab-${tab}`}
+        tabIndex={0}
+      >
+        <ReferencePanel course={course} tab={tab} />
+      </div>
+    </section>
+  );
+}
+
+function ReferencePanel({ course, tab }: { course: OpeningCourse; tab: ReferenceTab }) {
+  const { plan, history } = course;
+  switch (tab) {
+    case 'plan':
+      return (
+        <>
+          <p>{plan.summary}</p>
+          <div className="grid gap-4 md:grid-cols-3">
+            <ReferenceList heading="Strategic goals" items={plan.strategicGoals} />
+            <ReferenceBlock heading="Pawn structure" text={plan.pawnStructure} />
+            <ReferenceList heading="Key ideas" items={plan.keyIdeas} />
+          </div>
+        </>
+      );
+    case 'pieces':
+      return <ReferenceList heading="Where the pieces belong" items={plan.piecePlacement} />;
+    case 'counterplay':
+      return (
+        <div className="grid gap-4 md:grid-cols-2">
+          <ReferenceList heading="Opponent counterplay" items={plan.opponentCounterplay} />
+          <ReferenceList heading="Common mistakes & traps" items={plan.commonMistakes} />
+        </div>
+      );
+    case 'history':
+      return history ? (
+        <div className="grid gap-4 md:grid-cols-3">
+          <ReferenceBlock heading="Origin" text={history.origin} />
+          <ReferenceBlock heading="Era & masters" text={history.eraAndMasters} />
+          <ReferenceBlock heading="Modern role" text={history.modernRole} />
+        </div>
+      ) : (
+        <ReferenceEmpty />
+      );
+  }
+}
+
+function ReferenceList({ heading, items }: { heading: string; items?: string[] }) {
+  return (
+    <div>
+      <h3 className="font-semibold">{heading}</h3>
+      {items?.length ? (
+        <ul className="mt-1 list-disc pl-5 text-sm text-[var(--muted)]">
+          {items.map((item) => (
+            <li key={item}>{item}</li>
+          ))}
+        </ul>
+      ) : (
+        <ReferenceEmpty />
+      )}
+    </div>
+  );
+}
+
+function ReferenceBlock({ heading, text }: { heading: string; text: string }) {
+  return (
+    <div>
+      <h3 className="font-semibold">{heading}</h3>
+      <p className="mt-1 text-sm text-[var(--muted)]">{text}</p>
+    </div>
+  );
+}
+
+function ReferenceEmpty() {
+  return (
+    <p className="mt-1 text-sm text-[var(--muted)]">Not yet covered in this Opening Course.</p>
   );
 }
