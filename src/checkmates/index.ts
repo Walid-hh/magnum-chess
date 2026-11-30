@@ -9,6 +9,9 @@ export {
   type CheckmatePattern,
   type CheckmateThumbnail,
   type CheckmateWalkthrough,
+  type LiveCheckmateDrillExercise,
+  type ScriptedCheckmateDrillExercise,
+  isLiveCheckmateDrillExercise,
 } from './types';
 export {
   arrows,
@@ -34,13 +37,20 @@ export {
   type CheckmateTimelinePosition,
 } from './session';
 export {
+  applyCheckmateDrillDefenderMove,
+  canTakeBackCheckmateDrillMove,
   createCheckmateDrillSession,
   getCheckmateDrillExercise,
   getCheckmateDrillHint,
   nextCheckmateDrillExercise,
   requestCheckmateDrillHint,
   restartCheckmateDrillExercise,
+  setCheckmateDrillLiveHint,
   submitCheckmateDrillMove,
+  takeBackCheckmateDrillMove,
+  type CheckmateDrillFailureReason,
+  type CheckmateDrillLiveHint,
+  type CheckmateDrillSnapshot,
   type CheckmateDrillHint,
   type CheckmateDrillMove,
   type CheckmateDrillMoveResult,
@@ -50,6 +60,14 @@ export {
   type CheckmateDrillStatus,
   type CheckmateHintTier,
 } from './drillSession';
+export {
+  chooseFallbackDefenderMove,
+  chooseFallbackHintMove,
+  queryLiveDrillBestMove,
+  resolveLiveDrillHintFromUci,
+  type LiveDrillQueryOptions,
+  type LiveDrillQueryRole,
+} from './liveDrill';
 export {
   emptyCheckmateProgress,
   markPatternLearned,

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { BookmarkCheck } from 'lucide-react';
 import {
   CHECKMATE_CATEGORIES,
@@ -13,6 +13,7 @@ import {
 } from '../checkmates';
 import { MiniBoard } from '../components/board';
 import { SKILL_LEVELS, type CheckmateProgress } from '../domain';
+import { createStockfishEngine, type EngineAdapter } from '../engine';
 import { getStorageRepository } from '../storage';
 import { useAppStore } from '../store/useAppStore';
 import {
@@ -31,7 +32,45 @@ const SKILL_OPTIONS: Array<{ value: CheckmateCatalogFilter['skillLevel']; label:
   ...SKILL_LEVELS.map((value) => ({ value, label: value })),
 ];
 
-export function CheckmatesWorkspace() {
+export interface CheckmatesWorkspaceProps {
+  /**
+   * Creates the engine for live Drill Mode, on first use; it is disposed on unmount.
+   * Defaults to Stockfish WASM. Without an engine a deterministic fallback plays.
+   */
+  engineFactory?: () => EngineAdapter | null;
+}
+
+/** An engine created only once something asks for it, and disposed with its owner. */
+function useLazyEngine(factory: () => EngineAdapter | null): () => EngineAdapter | null {
+  const createdRef = useRef<{ engine: EngineAdapter | null } | null>(null);
+  // Held in a ref so a new factory identity never disposes the engine in use.
+  const factoryRef = useRef(factory);
+  factoryRef.current = factory;
+  useEffect(
+    () => () => {
+      createdRef.current?.engine?.dispose();
+      createdRef.current = null;
+    },
+    [],
+  );
+  return useCallback(() => {
+    if (!createdRef.current) {
+      let engine: EngineAdapter | null = null;
+      try {
+        engine = factoryRef.current();
+      } catch {
+        // An engine that cannot start leaves live drills to the fallback.
+      }
+      createdRef.current = { engine };
+    }
+    return createdRef.current.engine;
+  }, []);
+}
+
+export function CheckmatesWorkspace({
+  engineFactory = createStockfishEngine,
+}: CheckmatesWorkspaceProps = {}) {
+  const getEngine = useLazyEngine(engineFactory);
   const [filter, setFilter] = useState<CheckmateCatalogFilter>(DEFAULT_CHECKMATE_FILTER);
   const [progress, setProgress] = useState<Record<string, CheckmateProgress>>({});
   const handoff = useAppStore((s) => s.handoff);
@@ -112,6 +151,7 @@ export function CheckmatesWorkspace() {
         key={selected.id}
         pattern={selected}
         progress={progress[selected.id]}
+        getEngine={getEngine}
         onBack={() => setSelectedPatternId(null)}
         onToggleBookmark={() => void handleToggleBookmark(selected.id)}
         onPatternLearned={() => void handlePatternLearned(selected.id)}
