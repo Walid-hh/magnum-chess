@@ -367,7 +367,7 @@ describe('Analysis workspace', () => {
           new FakeEngineAdapter({
             positions: {
               [before]: [fakeLine(1, { cp: 0 }, ['g1f3'])],
-              [played]: [fakeLine(1, { cp: -50 }, ['g8f6'])],
+              [played]: [fakeLine(1, { cp: -70 }, ['g8f6'])],
               [alternative]: [fakeLine(1, { cp: -35 }, ['g8f6'])],
             },
             fallback: [fakeLine(1, { cp: 0 }, ['a2a3'])],
@@ -380,7 +380,9 @@ describe('Analysis workspace', () => {
     const summary = await screen.findByRole('region', { name: 'Game Review summary' });
     const accuracy = within(summary).getByLabelText('White accuracy');
     expect(accuracy).toHaveTextContent(/^\d+\.\d%$/);
-    expect.soft(Number.parseFloat(accuracy.textContent ?? '')).toBeLessThanOrEqual(65);
+    const whiteAccuracy = Number.parseFloat(accuracy.textContent ?? '');
+    expect.soft(whiteAccuracy).toBeGreaterThan(65);
+    expect.soft(whiteAccuracy).toBeLessThanOrEqual(85);
     expect
       .soft(within(screen.getByLabelText('Move list')).queryByRole('img', { name: 'Inaccuracy' }))
       .toBeInTheDocument();
@@ -750,8 +752,9 @@ describe('Analysis workspace', () => {
     );
 
     it.each([
-      { before: 0, after: -50, expected: 'Inaccuracy' },
-      { before: 1400, after: 900, expected: 'Blunder' },
+      { before: 0, after: -40, expected: 'Good' },
+      { before: 0, after: -70, expected: 'Inaccuracy' },
+      { before: 1400, after: 900, expected: 'Good' },
     ])(
       'badges a live move from $before to $after cp as $expected',
       async ({ before, after, expected }) => {

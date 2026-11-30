@@ -8,23 +8,18 @@ import { sideToMoveFromFen, whiteBarPercent, type EngineScore, type SideToMove }
  * between the engine's best move and the move played. Above `mistake` a move is a Blunder.
  */
 export const EXPECTED_POINTS_THRESHOLDS = {
-  best: 0.015,
-  good: 0.04,
-  inaccuracy: 0.085,
-  mistake: 0.15,
+  best: 0.02,
+  good: 0.05,
+  inaccuracy: 0.1,
+  mistake: 0.2,
 } as const;
 
-/**
- * Centipawn losses (inclusive) that floor a Move Classification. They catch large swings in
- * saturated positions, where the logistic curve barely moves.
- */
-const CP_LOSS_FLOORS = { inaccuracy: 150, mistake: 250, blunder: 500 } as const;
 /** Missing a forced mate and keeping fewer expected points than this (about +3.00) is a Blunder. */
 const MISSED_MATE_MIN_EXPECTED_POINTS = 0.75;
 
 /** A Brilliant sacrifice must leave the mover at least this close to equal (expected points). */
 export const BRILLIANT_MIN_EXPECTED_POINTS = 0.45;
-/** A Miss must still leave the mover at least this many expected points; below it the move is a plain error. */
+/** A Miss must still leave the mover at least this many expected points; below it the move keeps its band. */
 export const MISS_MIN_EXPECTED_POINTS = 0.35;
 /** Net material (pawns) the opponent must be able to win for a move to count as a sacrifice. */
 export const SACRIFICE_MIN_MATERIAL = 2;
@@ -101,19 +96,6 @@ function mateOutlook(
 ): 'for' | 'against' | null {
   if (score.type !== 'mate') return null;
   return expectedPoints(score, sideToMove, mover) === 1 ? 'for' : 'against';
-}
-
-/** Raise `classification` to the worst band its centipawn loss demands; never lowers it. */
-function applyCpLossFloor(
-  classification: MoveClassification,
-  cpLoss: number,
-  canBeMiss: boolean,
-): MoveClassification {
-  if (cpLoss >= CP_LOSS_FLOORS.blunder) return 'Blunder';
-  if (classification === 'Blunder' || classification === 'Miss') return classification;
-  if (cpLoss >= CP_LOSS_FLOORS.mistake) return canBeMiss ? 'Miss' : 'Mistake';
-  if (classification === 'Mistake') return classification;
-  return cpLoss >= CP_LOSS_FLOORS.inaccuracy ? 'Inaccuracy' : classification;
 }
 
 /** Move Classification band for an expected-points loss (no Book/Brilliant/Miss context). */
@@ -211,15 +193,13 @@ function isSacrifice(fenBefore: string, uci: string, fenAfter: string): boolean 
  *   square the opponent just captured on are never Brilliant.
  * - `Miss`: after the opponent's Mistake or Blunder, the mover loses more than an Inaccuracy's
  *   worth of expected points (gives back the swing) without dropping into a losing position; if the
- *   mover does drop below `MISS_MIN_EXPECTED_POINTS`, it is a `Blunder`.
+ *   mover does drop below `MISS_MIN_EXPECTED_POINTS`, it keeps its expected-points band.
  * - Otherwise the expected-points loss band: `Best`, `Good`, `Inaccuracy`, `Mistake`, `Blunder`.
  *
  * Mate transitions override those bands (unless the engine's own move was played):
  * - Allowing the opponent a forced mate is always a `Blunder`.
  * - Losing the mover's forced mate for a non-mating score is a `Blunder` below
  *   `MISSED_MATE_MIN_EXPECTED_POINTS`, otherwise a `Miss` after an opponent error, else a `Mistake`.
- *
- * Finally, a large centipawn loss floors the result (`CP_LOSS_FLOORS`).
  */
 export function classifyMove(ply: PlyInput, context: ClassifyContext): ClassifiedPly {
   const mover = sideToMoveFromFen(ply.fenBefore);
@@ -264,9 +244,7 @@ export function classifyMove(ply: PlyInput, context: ClassifyContext): Classifie
   const opponentErred =
     context.previous?.classification === 'Mistake' ||
     context.previous?.classification === 'Blunder';
-  const canBeMiss = opponentErred && expectedAfter >= MISS_MIN_EXPECTED_POINTS;
 
-  // Decided here alone: the clamped mate score would otherwise trip the centipawn floors.
   if (!playedBest && mateBefore === 'for' && mateAfter !== 'for') {
     if (expectedAfter < MISSED_MATE_MIN_EXPECTED_POINTS) return result('Blunder');
     return result(opponentErred ? 'Miss' : 'Mistake');
@@ -280,78 +258,47 @@ export function classifyMove(ply: PlyInput, context: ClassifyContext): Classifie
     !isRecapture(ply.fenBefore, ply.uci, context.previous) &&
     isSacrifice(ply.fenBefore, ply.uci, ply.fenAfter)
   ) {
-    return result(applyCpLossFloor('Brilliant', cpLoss, canBeMiss));
+    return result('Brilliant');
   }
 
-  let classification: MoveClassification = band;
-  if (opponentErred && expectedPointsLoss > EXPECTED_POINTS_THRESHOLDS.inaccuracy) {
-    classification = canBeMiss ? 'Miss' : 'Blunder';
-  }
-
-  return result(applyCpLossFloor(classification, cpLoss, canBeMiss));
+  const isMiss =
+    opponentErred &&
+    expectedPointsLoss > EXPECTED_POINTS_THRESHOLDS.inaccuracy &&
+    expectedAfter >= MISS_MIN_EXPECTED_POINTS;
+  return result(isMiss ? 'Miss' : band);
 }
 
-/** Highest move accuracy each error classification can score. */
-const MOVE_ACCURACY_CAPS: Partial<Record<MoveClassification, number>> = {
-  Inaccuracy: 65,
-  Mistake: 35,
-  Miss: 35,
-  Blunder: 10,
-};
-/**
- * An expected-points loss this large, allowing a forced mate, or a centipawn loss this large on a
- * Blunder (or an unclassified move) scores zero.
- */
-const CATASTROPHIC_CP_LOSS = CP_LOSS_FLOORS.blunder;
-const CATASTROPHIC_EXPECTED_POINTS_LOSS = 0.35;
 /** Exponential decay of move accuracy per win-percentage point lost beyond the Best band. */
-const ACCURACY_DECAY = 0.1;
-/** Centipawn-swing floor on the drop: one win-percentage point per this many centipawns... */
-const CP_PER_DROP_POINT = 20;
-/** ...beyond this free allowance for engine noise. */
-const FREE_CP_LOSS = 100;
-/** A move's weight in the weighted mean is its swing in win-percentage points, within 1 to this. */
-const MAX_VOLATILITY_WEIGHT = 5.5;
+const ACCURACY_DECAY = 0.072;
+/** Largest weight a move can carry in the weighted mean; quiet moves weigh 1. */
+const MAX_VOLATILITY_WEIGHT = 2.2;
+/** Win-percentage points of swing that add 1 to a move's weight. */
+const SWING_PER_WEIGHT_POINT = 15;
 /** Lowest value a move contributes to the harmonic mean, so one zero cannot erase a game. */
-const HARMONIC_MEAN_FLOOR = 6;
+const HARMONIC_MEAN_FLOOR = 10;
 
 export interface MoveAccuracyOptions {
+  /** Accepted so a classified ply can be passed as is; does not affect move accuracy. */
   classification?: MoveClassification;
+  /** Accepted so a classified ply can be passed as is; does not affect move accuracy. */
   cpLoss?: number;
   allowedForcedMate?: boolean;
 }
 
-/** Win-percentage points a move gave up: the expected-points loss or the centipawn floor. */
-function effectiveDrop(expectedPointsLoss: number, cpLoss = 0): number {
-  return Math.max(expectedPointsLoss * 100, (cpLoss - FREE_CP_LOSS) / CP_PER_DROP_POINT, 0);
-}
-
 /**
  * Per-move accuracy (0–100). Losses within the Best band are free; beyond it accuracy decays
- * exponentially, capped by the Move Classification. Catastrophic moves score zero.
+ * smoothly with the expected points lost. Allowing a forced mate scores zero.
  */
 export function moveAccuracy(
   expectedPointsLoss: number,
   options: MoveAccuracyOptions = {},
 ): number {
-  const { classification, cpLoss, allowedForcedMate } = options;
-  // A missed mate keeps its band despite the large loss the clamped mate score produces.
-  const catastrophicCp =
-    (cpLoss ?? 0) >= CATASTROPHIC_CP_LOSS &&
-    (classification === undefined || classification === 'Blunder');
-  if (
-    allowedForcedMate ||
-    catastrophicCp ||
-    expectedPointsLoss >= CATASTROPHIC_EXPECTED_POINTS_LOSS
-  ) {
-    return 0;
-  }
+  if (options.allowedForcedMate) return 0;
   const penalized = Math.max(
     0,
-    effectiveDrop(expectedPointsLoss, cpLoss) - EXPECTED_POINTS_THRESHOLDS.best * 100,
+    Math.max(0, expectedPointsLoss) * 100 - EXPECTED_POINTS_THRESHOLDS.best * 100,
   );
-  const cap = (classification && MOVE_ACCURACY_CAPS[classification]) ?? 100;
-  return Math.min(cap, 100 * Math.exp(-ACCURACY_DECAY * penalized));
+  return Math.min(100, Math.max(0, 100 * Math.exp(-ACCURACY_DECAY * penalized)));
 }
 
 export interface AccuracyMove extends MoveAccuracyOptions {
@@ -362,11 +309,14 @@ export interface AccuracyMove extends MoveAccuracyOptions {
   expectedAfter?: number;
 }
 
-/** How much a move counts in the weighted mean: sharper swings count for more. */
+/** How much a move counts in the weighted mean: sharper swings count for moderately more. */
 function volatilityWeight(move: AccuracyMove): number {
-  const swing = Math.abs((move.expectedAfter ?? 0) - (move.expectedBefore ?? 0)) * 100;
-  const volatility = Math.max(swing, effectiveDrop(move.expectedPointsLoss, move.cpLoss));
-  return Math.min(MAX_VOLATILITY_WEIGHT, Math.max(1, volatility));
+  const evalSwing =
+    move.expectedBefore !== undefined && move.expectedAfter !== undefined
+      ? Math.abs(move.expectedAfter - move.expectedBefore)
+      : 0;
+  const swing = Math.max(evalSwing, Math.max(0, move.expectedPointsLoss)) * 100;
+  return Math.min(MAX_VOLATILITY_WEIGHT, Math.max(1, 1 + swing / SWING_PER_WEIGHT_POINT));
 }
 
 /**
