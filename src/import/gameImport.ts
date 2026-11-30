@@ -1,3 +1,4 @@
+import { isTrustedChesscomAvatarUrl } from '../domain';
 import {
   IMPORT_PLATFORM_LABELS,
   ImportError,
@@ -354,6 +355,32 @@ export function createGameImportAdapter(options: GameImportAdapterOptions = {}):
         if (ctx.cancelled()) throw abortError();
         if (games.length === 0) throw importError('empty', platform, username);
         return games;
+      } finally {
+        clearTimeout(timer);
+        callerSignal?.removeEventListener('abort', onCallerAbort);
+      }
+    },
+
+    async fetchPlayerAvatar(platform, rawUsername, requestOptions: FetchRecentGamesOptions = {}) {
+      if (platform !== 'chesscom') return undefined;
+      const username = rawUsername.trim();
+      if (!USERNAME_PATTERN.test(username)) return undefined;
+      const { signal: callerSignal, timeoutMs = DEFAULT_IMPORT_TIMEOUT_MS } = requestOptions;
+      if (callerSignal?.aborted) return undefined;
+      const controller = new AbortController();
+      const onCallerAbort = () => controller.abort();
+      callerSignal?.addEventListener('abort', onCallerAbort);
+      const timer = setTimeout(() => controller.abort(), timeoutMs);
+      try {
+        const user = encodeURIComponent(username.toLowerCase());
+        const response = await fetchImpl(`https://api.chess.com/pub/player/${user}`, {
+          signal: controller.signal,
+        });
+        if (!response.ok) return undefined;
+        const body = (await response.json()) as { avatar?: unknown } | null;
+        return isTrustedChesscomAvatarUrl(body?.avatar) ? body.avatar : undefined;
+      } catch {
+        return undefined;
       } finally {
         clearTimeout(timer);
         callerSignal?.removeEventListener('abort', onCallerAbort);

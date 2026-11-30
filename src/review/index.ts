@@ -24,6 +24,7 @@ export {
   GAME_REVIEW_DEPTH,
   mainLineToPgn,
   runGameReview,
+  terminalScore,
   type GameReviewProgress,
   type RunGameReviewOptions,
 } from './gameReview';

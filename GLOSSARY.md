@@ -45,8 +45,8 @@ A Stockfish-powered full-game evaluation that classifies each played move and su
 _Avoid_: Report, Audit
 
 **Move Classification**:
-A label assigned to each move in a Game Review: `Book`, `Brilliant`, `Best`, `Good`, `Inaccuracy`, `Mistake`, `Miss`, or `Blunder`.
-_Avoid_: Move grade, Move rating
+A label assigned to a played move in a Game Review or live analysis: `Book`, `Brilliant`, `Best`, `Good`, `Inaccuracy`, `Mistake`, `Miss`, or `Blunder`.
+_Avoid_: Move grade, Move rating, Quality badge
 
 **Retry Drill**:
 An interactive training loop generated from a Game Review that resets the board to positions where the player made a Mistake or Blunder so they can find a stronger move.

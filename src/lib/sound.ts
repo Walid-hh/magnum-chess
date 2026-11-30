@@ -1,5 +1,5 @@
 export type ChessSoundKind =
-  'move' | 'capture' | 'castle' | 'check' | 'checkmate' | 'promote' | 'error';
+  'move' | 'capture' | 'castle' | 'check' | 'checkmate' | 'promote' | 'error' | 'brilliant';
 
 export type MoveSoundFlags = {
   isCheckmate?: boolean;
@@ -63,6 +63,11 @@ function woodKnock(at: number, pitch = 1): CueRecipe['layers'] {
   ];
 }
 
+/** A crystalline bell: a pure note with a fast-fading inharmonic glint on top. */
+function bell(at: number, freq: number, amp: number, decay: number): CueRecipe['layers'] {
+  return [tone(at, freq, amp, decay), tone(at, freq * 2.76, amp * 0.18, decay * 0.35)];
+}
+
 const CUE_RECIPES: Record<ChessSoundKind, CueRecipe> = {
   move: { durationSec: 0.09, peak: 0.72, layers: woodKnock(0) },
   capture: {
@@ -115,6 +120,21 @@ const CUE_RECIPES: Record<ChessSoundKind, CueRecipe> = {
       tone(0.07, 1760, 0.2, 0.03),
       tone(0.14, 1318.5, 0.8, 0.08),
       tone(0.14, 2637, 0.2, 0.045),
+    ],
+  },
+  // Layered over the move's own cue: a rising C major 9th that swells toward the
+  // top note, so its loudest part lands after the knock or check has died away.
+  brilliant: {
+    durationSec: 0.45,
+    peak: 0.62,
+    layers: [
+      ...bell(0.05, 1046.5, 0.35, 0.05),
+      ...bell(0.09, 1318.5, 0.4, 0.055),
+      ...bell(0.13, 1568, 0.45, 0.06),
+      ...bell(0.17, 1975.5, 0.55, 0.07),
+      ...bell(0.21, 2349.3, 0.75, 0.1),
+      // A slightly detuned twin of the top note beats against it as a shimmer.
+      tone(0.21, 2363.3, 0.4, 0.1),
     ],
   },
   error: {

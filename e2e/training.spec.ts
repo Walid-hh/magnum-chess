@@ -15,51 +15,73 @@ function collectErrors(page: Page) {
   return errors;
 }
 
-/**
- * Measures the rendered text of the Square Coords labels and Chessground's edge coords. A square
- * label is misplaced unless it names the square under it and sits in that square's top-right corner.
- */
+/** Measures text boxes since the coordinate elements themselves can fill the entire square. */
 function measureCoordinates(board: Locator, orientation: 'white' | 'black') {
   return board.evaluate((stage, side) => {
-    const textBox = (element: Element) => {
-      const range = document.createRange();
-      range.selectNodeContents(element);
-      return range.getBoundingClientRect();
-    };
     const surface = stage.querySelector('cg-board')!.getBoundingClientRect();
-    const size = surface.width / 8;
-    const labels = [...stage.querySelectorAll('.square-coord')].map((element) => ({
-      text: element.textContent ?? '',
-      box: textBox(element),
-    }));
-    const edges = [...stage.querySelectorAll('coords coord')].map((element) => ({
-      text: element.textContent ?? '',
-      box: textBox(element),
-    }));
-
-    const misplaced = labels.filter(({ text, box }) => {
-      const x = box.left + box.width / 2 - surface.left;
-      const y = box.top + box.height / 2 - surface.top;
-      const column = Math.floor(x / size);
-      const row = Math.floor(y / size);
-      const file = side === 'white' ? column : 7 - column;
-      const rank = side === 'white' ? 8 - row : row + 1;
-      const topRight = x - column * size > size / 2 && y - row * size < size / 2;
-      return text !== `${'abcdefgh'[file]}${rank}` || !topRight;
+    const width = surface.width / 8;
+    const height = surface.height / 8;
+    const files = side === 'white' ? 'abcdefgh' : 'hgfedcba';
+    const ranks = side === 'white' ? '87654321' : '12345678';
+    const measure = (selector: string) =>
+      [...stage.querySelectorAll(selector)].map((element) => {
+        const range = document.createRange();
+        range.selectNodeContents(element);
+        return { text: element.textContent ?? '', box: range.getBoundingClientRect() };
+      });
+    const labels = measure('.square-coord');
+    const rankLabels = measure('coords.ranks coord');
+    const fileLabels = measure('coords.files coord');
+    const corners = [
+      ...labels.map((label) => ({
+        ...label,
+        column: files.indexOf(label.text.charAt(0)),
+        row: ranks.indexOf(label.text.charAt(1)),
+        right: false,
+        bottom: false,
+      })),
+      ...rankLabels.map((label) => ({
+        ...label,
+        column: 0,
+        row: ranks.indexOf(label.text),
+        right: false,
+        bottom: true,
+      })),
+      ...fileLabels.map((label) => ({
+        ...label,
+        column: files.indexOf(label.text.toLowerCase()),
+        row: 7,
+        right: true,
+        bottom: true,
+      })),
+    ];
+    const misplaced = corners.filter(({ box, column, row, right, bottom }) => {
+      const x = box.left + box.width / 2 - surface.left - column * width;
+      const y = box.top + box.height / 2 - surface.top - row * height;
+      return (
+        x <= 0 ||
+        x >= width ||
+        y <= 0 ||
+        y >= height ||
+        x > width / 2 !== right ||
+        y > height / 2 !== bottom
+      );
     });
-    const overlaps = labels.flatMap((label) =>
-      edges
+    const overlaps = corners.flatMap((label, index) =>
+      corners
+        .slice(index + 1)
         .filter(
-          (edge) =>
-            Math.min(label.box.right, edge.box.right) > Math.max(label.box.left, edge.box.left) &&
-            Math.min(label.box.bottom, edge.box.bottom) > Math.max(label.box.top, edge.box.top),
+          (other) =>
+            Math.min(label.box.right, other.box.right) > Math.max(label.box.left, other.box.left) &&
+            Math.min(label.box.bottom, other.box.bottom) > Math.max(label.box.top, other.box.top),
         )
-        .map((edge) => `${label.text} overlaps ${edge.text}`),
+        .map((other) => `${label.text} overlaps ${other.text}`),
     );
 
     return {
       squareLabels: new Set(labels.map(({ text }) => text)).size,
-      edgeCoords: edges.length,
+      edgeRanks: new Set(rankLabels.map(({ text }) => text)).size,
+      edgeFiles: new Set(fileLabels.map(({ text }) => text)).size,
       misplaced: misplaced.map(({ text }) => text),
       overlaps,
     };
@@ -95,6 +117,8 @@ test('learns and drills an Opening Course Line, resumes it from the Hub and spar
   await expect(explanation).toContainText('Line learned');
   await page.getByRole('button', { name: 'Drill Mode' }).click();
   const board = page.getByRole('region', { name: 'Italian Game Drill Mode board' });
+  await expect(board).toBeVisible();
+  await expect(page.locator('.player-bar')).toHaveCount(0);
   const moves = [
     ['e2', 'e4'],
     ['g1', 'f3'],
@@ -293,7 +317,8 @@ test('toggles Coords and Square Coords independently, without overlap, and remem
     await expect(board.locator('.square-coord')).toHaveCount(perSquare ? 64 : 0);
     expect(await measureCoordinates(board, side)).toEqual({
       squareLabels: perSquare ? 64 : 0,
-      edgeCoords: edge ? 16 : 0,
+      edgeRanks: edge ? 8 : 0,
+      edgeFiles: edge ? 8 : 0,
       misplaced: [],
       overlaps: [],
     });

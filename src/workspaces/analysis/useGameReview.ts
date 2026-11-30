@@ -1,10 +1,13 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { GameReviewRecord, GameSource } from '../../domain';
 import { isAbortError, type EngineAdapter } from '../../engine';
-import { runGameReview, type GameReviewProgress } from '../../review';
+import { runGameReview, type GameReviewProgress, type RunGameReviewOptions } from '../../review';
 import type { StorageRepository } from '../../storage';
 
 export type GameReviewStatus = 'idle' | 'running' | 'error';
+
+/** Known player avatars forwarded when starting a Game Review. */
+export type GameReviewAvatars = Pick<RunGameReviewOptions, 'whiteAvatarUrl' | 'blackAvatarUrl'>;
 
 export interface GameReviewController {
   status: GameReviewStatus;
@@ -14,13 +17,21 @@ export interface GameReviewController {
   review: GameReviewRecord | null;
   /** Game Reviews saved on this device, newest first. */
   savedReviews: GameReviewRecord[];
-  run: (pgn: string, source?: GameSource) => Promise<void>;
+  run: (pgn: string, source?: GameSource, avatars?: GameReviewAvatars) => Promise<void>;
   cancel: () => void;
   open: (review: GameReviewRecord) => void;
   openById: (id: string) => Promise<GameReviewRecord | null>;
   close: () => void;
-  /** Persist an updated Game Review (e.g. Retry Drill progress) and show it. */
+  /** Persist an updated Game Review and show it if it is the one on screen. */
   save: (review: GameReviewRecord) => Promise<void>;
+  /**
+   * Apply `updater` to the latest version of `fallback`'s Game Review (`fallback` itself when a
+   * different review is current), then save the result. A `null` result saves nothing.
+   */
+  patch: (
+    fallback: GameReviewRecord,
+    updater: (current: GameReviewRecord) => GameReviewRecord | null,
+  ) => Promise<void>;
 }
 
 /**
@@ -38,6 +49,16 @@ export function useGameReview(
   const [savedReviews, setSavedReviews] = useState<GameReviewRecord[]>([]);
   const controllerRef = useRef<AbortController | null>(null);
   const mountedRef = useRef(true);
+  /**
+   * The newest version of the current review, ahead of the next render. Only the callbacks that
+   * change the review write it, so a render never reverts an update whose save is still pending.
+   */
+  const reviewRef = useRef<GameReviewRecord | null>(null);
+  /** Newest written record per review id in this session, so stale list/storage reads never roll it back. */
+  const latestByIdRef = useRef(new Map<string, GameReviewRecord>());
+  /** Tail of the pending writes; it never rejects. */
+  const saveQueueRef = useRef<Promise<void>>(Promise.resolve());
+  const pendingWritesRef = useRef(0);
 
   const refreshSaved = useCallback(async () => {
     try {
@@ -59,7 +80,7 @@ export function useGameReview(
   }, [refreshSaved]);
 
   const run = useCallback(
-    async (pgn: string, source?: GameSource) => {
+    async (pgn: string, source?: GameSource, avatars?: GameReviewAvatars) => {
       controllerRef.current?.abort();
       const controller = new AbortController();
       controllerRef.current = controller;
@@ -75,12 +96,15 @@ export function useGameReview(
             saveFailed = true;
           },
           ...(source ? { source } : {}),
+          ...avatars,
           signal: controller.signal,
           onProgress: (next) => {
             if (!controller.signal.aborted && mountedRef.current) setProgress(next);
           },
         });
         if (controller.signal.aborted || !mountedRef.current) return;
+        latestByIdRef.current.set(record.id, record);
+        reviewRef.current = record;
         setReview(record);
         setStatus('idle');
         if (saveFailed) {
@@ -122,7 +146,9 @@ export function useGameReview(
   const open = useCallback(
     (record: GameReviewRecord) => {
       abortActive();
-      setReview(record);
+      const latest = latestByIdRef.current.get(record.id) ?? record;
+      reviewRef.current = latest;
+      setReview(latest);
       setError(null);
     },
     [abortActive],
@@ -137,39 +163,81 @@ export function useGameReview(
         record = null;
       }
       if (!mountedRef.current) return null;
-      if (record) {
-        setReview(record);
+      const latest = latestByIdRef.current.get(id) ?? record;
+      if (latest) {
+        reviewRef.current = latest;
+        setReview(latest);
         setError(null);
       } else {
         setError('That saved Game Review could not be found.');
       }
-      return record;
+      return latest;
     },
     [storage],
   );
 
   const close = useCallback(() => {
     abortActive();
+    reviewRef.current = null;
     setReview(null);
   }, [abortActive]);
 
-  const save = useCallback(
+  /**
+   * Write `record` after every earlier write, so an older version never lands last. With nothing
+   * pending the write starts at once, so a following read already sees it.
+   */
+  const enqueueSave = useCallback(
     async (record: GameReviewRecord) => {
-      let saved = true;
-      try {
-        await storage.saveGameReview(record);
-      } catch {
-        saved = false;
-      }
-      if (!mountedRef.current) return;
-      setReview((current) => (current?.id === record.id ? record : current));
-      if (!saved) {
-        setError('Progress could not be saved on this device.');
-        return;
-      }
-      await refreshSaved();
+      latestByIdRef.current.set(record.id, record);
+      const write = () => storage.saveGameReview(record);
+      const started =
+        pendingWritesRef.current === 0
+          ? new Promise<void>((resolve) => resolve(write()))
+          : saveQueueRef.current.then(write);
+      pendingWritesRef.current += 1;
+      const saved = started.then(
+        () => {
+          pendingWritesRef.current -= 1;
+          return true;
+        },
+        () => {
+          pendingWritesRef.current -= 1;
+          if (mountedRef.current) setError('Progress could not be saved on this device.');
+          return false;
+        },
+      );
+      saveQueueRef.current = saved.then(() => undefined);
+      if ((await saved) && mountedRef.current) await refreshSaved();
     },
     [storage, refreshSaved],
+  );
+
+  const save = useCallback(
+    (record: GameReviewRecord) => {
+      latestByIdRef.current.set(record.id, record);
+      if (reviewRef.current?.id === record.id) reviewRef.current = record;
+      setReview((current) => (current?.id === record.id ? record : current));
+      return enqueueSave(record);
+    },
+    [enqueueSave],
+  );
+
+  const patch = useCallback(
+    (
+      fallback: GameReviewRecord,
+      updater: (current: GameReviewRecord) => GameReviewRecord | null,
+    ) => {
+      const base =
+        latestByIdRef.current.get(fallback.id) ??
+        (reviewRef.current?.id === fallback.id ? reviewRef.current : fallback);
+      const next = updater(base);
+      if (next === null) return Promise.resolve();
+      latestByIdRef.current.set(next.id, next);
+      if (reviewRef.current?.id === next.id) reviewRef.current = next;
+      setReview((current) => (current?.id === next.id ? next : current));
+      return enqueueSave(next);
+    },
+    [enqueueSave],
   );
 
   return {
@@ -184,5 +252,6 @@ export function useGameReview(
     openById,
     close,
     save,
+    patch,
   };
 }

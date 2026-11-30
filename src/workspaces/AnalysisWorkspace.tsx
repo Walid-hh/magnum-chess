@@ -3,6 +3,7 @@ import {
   useCallback,
   useEffect,
   useMemo,
+  useRef,
   useState,
   type FormEvent,
   type ReactNode,
@@ -32,18 +33,24 @@ import {
   type AnalysisState,
 } from '../analysis';
 import { movesToPgn } from '../bots';
-import { ChessBoard, type BoardMoveEvent, type NavigationDirection } from '../components/board';
+import {
+  ChessBoard,
+  type BoardClassificationBadge,
+  type BoardMoveEvent,
+  type NavigationDirection,
+} from '../components/board';
 import { soundKindFromSan } from '../components/board/boardLogic';
-import type {
-  BoardArrow,
-  BoardOrientation,
-  CrossModeHandoff,
-  BoardSquareHighlight,
-  EvaluatedMove,
-  GameReviewRecord,
-  GameSource,
-  MoveClassification,
-  Side,
+import {
+  isTrustedChesscomAvatarUrl,
+  type BoardArrow,
+  type BoardOrientation,
+  type CrossModeHandoff,
+  type BoardSquareHighlight,
+  type EvaluatedMove,
+  type GameReviewRecord,
+  type GameSource,
+  type MoveClassification,
+  type Side,
 } from '../domain';
 import {
   createStockfishEngine,
@@ -76,10 +83,26 @@ import { EvaluationBar } from './analysis/EvaluationBar';
 import { EvaluationGraph } from './analysis/EvaluationGraph';
 import { GameImportPanel } from './analysis/GameImportPanel';
 import { GameReviewPanel } from './analysis/GameReviewPanel';
+import {
+  classifyLiveMove,
+  isUnbrokenBookPath,
+  reviewedNodes,
+  reviewedScore,
+  seedReviewedEvals,
+  settledPositionEval,
+  type CachedPositionEval,
+} from './analysis/liveClassification';
 import { MoveTree } from './analysis/MoveTree';
+import { PlayerBar } from './analysis/PlayerBar';
+import {
+  computeCapturedMaterial,
+  isChesscomSite,
+  resolveAnalysisPlayers,
+  resolveImportOrientation,
+} from './analysis/playerBarLogic';
 import { RetryDrillPanel } from './analysis/RetryDrillPanel';
 import { useEngineAnalysis } from './analysis/useEngineAnalysis';
-import { useGameReview } from './analysis/useGameReview';
+import { useGameReview, type GameReviewAvatars } from './analysis/useGameReview';
 import { useRetryDrill } from './analysis/useRetryDrill';
 
 export const ANALYSIS_MULTI_PV = 3;
@@ -101,6 +124,10 @@ const defaultGameImportAdapter = createGameImportAdapter();
 
 type LoaderTab = 'paste' | 'import';
 
+type PlayerAvatars = Partial<Record<Side, string>>;
+
+const SIDES: readonly Side[] = ['white', 'black'];
+
 /** An engine score together with the side it is relative to, so it can be shown for another FEN. */
 interface HeldEvaluation {
   score: EngineScore;
@@ -111,18 +138,17 @@ interface HeldEvaluation {
 function reviewedEvaluation(move: EvaluatedMove | null): HeldEvaluation | null {
   // Saved reviews come from IndexedDB, so a corrupt record must not throw here.
   if (!move || typeof move.fen !== 'string') return null;
-  const score: EngineScore | null =
-    typeof move.mateIn === 'number'
-      ? { type: 'mate', value: move.mateIn }
-      : typeof move.evalCp === 'number'
-        ? { type: 'cp', value: move.evalCp }
-        : null;
+  const score = reviewedScore(move);
   return score ? { score, sideToMove: sideToMoveFromFen(move.fen) } : null;
 }
 
 /** A Game Review needs at least one main-line move. */
 function hasMoves(state: AnalysisState): boolean {
   return getMainLine(state.tree).length > 1;
+}
+
+function isSamePlayer(first: string | undefined, second: string | undefined): boolean {
+  return first !== undefined && first.toLowerCase() === second?.toLowerCase();
 }
 
 /** Placement, side to move and castling rights; ignores en-passant notation differences between tools. */
@@ -156,26 +182,6 @@ function stateFromHandoff(handoff: CrossModeHandoff): {
   return { state: createAnalysisState(fen.value, { SetUp: '1', FEN: fen.value }), error: null };
 }
 
-/**
- * Pair the reviewed moves with the main-line nodes they belong to. Stops at the first node whose
- * move differs from the review, so a review never labels a different game.
- */
-function reviewedNodes(
-  state: AnalysisState,
-  review: GameReviewRecord | null,
-): Map<string, EvaluatedMove> {
-  const result = new Map<string, EvaluatedMove>();
-  if (!review) return result;
-  const line = getMainLine(state.tree).slice(1);
-  for (let i = 0; i < line.length && i < review.moves.length; i++) {
-    const node = line[i];
-    const move = review.moves[i];
-    if (!node || !move || node.move?.uci !== move.uci || node.ply !== move.ply) break;
-    result.set(node.id, move);
-  }
-  return result;
-}
-
 export function AnalysisWorkspace({
   engineFactory = createStockfishEngine,
   reviewEngineFactory = createStockfishEngine,
@@ -207,27 +213,43 @@ export function AnalysisWorkspace({
   const [hasLoadedGame, setHasLoadedGame] = useState(false);
   /** Last live evaluation, shown while the next position's search has not produced a line yet. */
   const [heldEval, setHeldEval] = useState<HeldEvaluation | null>(null);
+  const [importedGame, setImportedGame] = useState<ImportedGame | null>(null);
+  /** Avatars looked up for the game on the board; a saved Game Review carries its own. */
+  const [avatars, setAvatars] = useState<PlayerAvatars>({});
+  /** Session cache by lower-cased username; `undefined` remembers a player without an avatar. */
+  const avatarCacheRef = useRef(new Map<string, string | undefined>());
+  const avatarRequestRef = useRef<AbortController | null>(null);
+  /** Move Classifications of moves explored live, and the evaluations they are derived from. */
+  const [liveClassifications, setLiveClassifications] = useState<
+    Record<string, MoveClassification>
+  >({});
+  const livePositionEvalsRef = useRef(new Map<string, CachedPositionEval>());
+  const liveBrilliantSoundedRef = useRef(new Set<string>());
+  /** False after backward navigation or load so settling on a Brilliant node stays quiet then. */
+  const liveBrilliantEligibleRef = useRef(false);
   const storage = useMemo(() => getStorageRepository(), []);
   const gameReview = useGameReview(reviewEngineFactory, storage);
   const {
     open: openReview,
     openById: openReviewById,
     close: closeReview,
-    save,
+    patch: patchReview,
     run: runReview,
   } = gameReview;
 
   /** Remember which mistakes were fixed so the Training Hub can track Retry Drill progress. */
   const handleDrillComplete = useCallback(
     (review: GameReviewRecord, summary: RetryDrillSummary) => {
-      const plies = new Set([...review.retryCompletedPlies, ...summary.solvedPlies]);
-      void save({
-        ...review,
-        retryCompletedPlies: [...plies].sort((a, b) => a - b),
-        updatedAt: new Date().toISOString(),
+      void patchReview(review, (base) => {
+        const plies = new Set([...base.retryCompletedPlies, ...summary.solvedPlies]);
+        return {
+          ...base,
+          retryCompletedPlies: [...plies].sort((a, b) => a - b),
+          updatedAt: new Date().toISOString(),
+        };
       });
     },
-    [save],
+    [patchReview],
   );
   const retryDrill = useRetryDrill(reviewEngineFactory, handleDrillComplete);
   const { start: startDrill, exit: exitDrill } = retryDrill;
@@ -244,6 +266,50 @@ export function AnalysisWorkspace({
     };
   }, [engineFactory]);
 
+  useEffect(() => () => avatarRequestRef.current?.abort(), []);
+
+  /** Forget everything tied to the replaced game. Node ids repeat between trees. */
+  const resetGameSession = useCallback(() => {
+    avatarRequestRef.current?.abort();
+    avatarRequestRef.current = null;
+    setAvatars({});
+    setImportedGame(null);
+    setLiveClassifications({});
+    livePositionEvalsRef.current.clear();
+    liveBrilliantSoundedRef.current.clear();
+    liveBrilliantEligibleRef.current = false;
+  }, []);
+
+  /** Look up both players' Chess.com avatars; returns the ones already cached. */
+  const loadAvatars = useCallback(
+    (usernames: Partial<Record<Side, string>>): GameReviewAvatars => {
+      const controller = new AbortController();
+      avatarRequestRef.current = controller;
+      const cached: PlayerAvatars = {};
+      for (const side of SIDES) {
+        const username = usernames[side]?.trim();
+        if (!username || username === '?' || !gameImportAdapter.fetchPlayerAvatar) continue;
+        const key = username.toLowerCase();
+        if (avatarCacheRef.current.has(key)) {
+          cached[side] = avatarCacheRef.current.get(key);
+          continue;
+        }
+        void gameImportAdapter
+          .fetchPlayerAvatar('chesscom', username, { signal: controller.signal })
+          .catch(() => undefined)
+          .then((url) => {
+            if (controller.signal.aborted) return;
+            const trusted = isTrustedChesscomAvatarUrl(url) ? url : undefined;
+            avatarCacheRef.current.set(key, trusted);
+            if (trusted) setAvatars((prev) => ({ ...prev, [side]: trusted }));
+          });
+      }
+      setAvatars(cached);
+      return { whiteAvatarUrl: cached.white, blackAvatarUrl: cached.black };
+    },
+    [gameImportAdapter],
+  );
+
   /** Show a saved Game Review: load its game onto the board and label its moves. */
   const showReview = useCallback(
     (review: GameReviewRecord) => {
@@ -253,6 +319,7 @@ export function AnalysisWorkspace({
         return;
       }
       exitDrill();
+      resetGameSession();
       setAnalysis(parsed.value.state);
       setHasLoadedGame(true);
       setInputError(null);
@@ -261,7 +328,7 @@ export function AnalysisWorkspace({
       setHeldEval(null);
       openReview(review);
     },
-    [openReview, exitDrill],
+    [openReview, exitDrill, resetGameSession],
   );
 
   /** Start a Retry Drill on the shown Game Review for `side`. */
@@ -301,6 +368,7 @@ export function AnalysisWorkspace({
       // A handed-off position replaces whatever was shown: no stale drill, review or import.
       exitDrill();
       closeReview();
+      resetGameSession();
       setImportedUsername(null);
       setLoadedSource(undefined);
       setAnalysis(state);
@@ -326,6 +394,7 @@ export function AnalysisWorkspace({
     exitDrill,
     closeReview,
     runReview,
+    resetGameSession,
   ]);
 
   const current = getCurrentNode(analysis);
@@ -365,11 +434,105 @@ export function AnalysisWorkspace({
     () => reviewedNodes(analysis, gameReview.review),
     [analysis, gameReview.review],
   );
+  const reviewedEvals = useMemo(
+    () => seedReviewedEvals(analysis, gameReview.review),
+    [analysis, gameReview.review],
+  );
   const classifications = useMemo(() => {
-    const out: Record<string, MoveClassification> = {};
+    const out: Record<string, MoveClassification> = { ...liveClassifications };
     for (const [nodeId, move] of reviewed) out[nodeId] = move.classification;
     return out;
-  }, [reviewed]);
+  }, [reviewed, liveClassifications]);
+
+  // Label the shown move: Book at once, anything else when the running live search has settled.
+  const liveSearchActive =
+    engineEnabled && !drillActive && !reviewRunning && engineState.fen === fen;
+  useEffect(() => {
+    const settled = liveSearchActive
+      ? settledPositionEval(fen, engineState.lines, engineState.status === 'done')
+      : null;
+    if (settled) livePositionEvalsRef.current.set(current.id, settled);
+
+    const { id, move, parentId } = current;
+    const parent = parentId ? analysis.tree.nodes[parentId] : undefined;
+    if (!move || !parent || reviewed.has(id) || liveClassifications[id]) return;
+    const record = (classification: MoveClassification) =>
+      setLiveClassifications((prev) => ({ ...prev, [id]: classification }));
+
+    if (isUnbrokenBookPath(analysis.tree, id)) {
+      record('Book');
+      return;
+    }
+    const before = livePositionEvalsRef.current.get(parent.id) ?? reviewedEvals.get(parent.id);
+    if (!settled || !before) return;
+
+    const earlier = parent.parentId ? analysis.tree.nodes[parent.parentId] : undefined;
+    const previous =
+      earlier && parent.move
+        ? {
+            fenBefore: earlier.fen,
+            uci: parent.move.uci,
+            // Only a Mistake or Blunder changes the result, so an unlabelled move counts as neutral.
+            classification: classifications[parent.id] ?? 'Good',
+          }
+        : undefined;
+    const classification = classifyLiveMove(
+      parent,
+      { ...current, move },
+      before,
+      settled.score,
+      previous,
+    );
+    record(classification);
+    if (
+      classification === 'Brilliant' &&
+      liveBrilliantEligibleRef.current &&
+      !liveBrilliantSoundedRef.current.has(id)
+    ) {
+      liveBrilliantSoundedRef.current.add(id);
+      if (preferences.soundEnabled) playChessSound('brilliant', true);
+    }
+  }, [
+    analysis.tree,
+    current,
+    fen,
+    liveSearchActive,
+    engineState.lines,
+    engineState.status,
+    reviewed,
+    reviewedEvals,
+    classifications,
+    liveClassifications,
+    preferences.soundEnabled,
+  ]);
+
+  // Avatars can resolve after the Game Review was saved, so add them to its record then.
+  // A headerless imported PGN takes its player names from the imported game.
+  const whiteName = analysis.tree.headers.White ?? importedGame?.white.username;
+  const blackName = analysis.tree.headers.Black ?? importedGame?.black.username;
+  useEffect(() => {
+    const review = gameReview.review;
+    if (!review) return;
+    void patchReview(review, (base) => {
+      // A record without a player name only matches the exact game on the board.
+      const belongsTo = (player: string | undefined, name: string | undefined) =>
+        isSamePlayer(player, name) || (!player && base.pgn === mainLineToPgn(analysis.tree));
+      const whiteAvatarUrl =
+        !base.whiteAvatarUrl && avatars.white && belongsTo(base.whitePlayer, whiteName)
+          ? avatars.white
+          : undefined;
+      const blackAvatarUrl =
+        !base.blackAvatarUrl && avatars.black && belongsTo(base.blackPlayer, blackName)
+          ? avatars.black
+          : undefined;
+      if (!whiteAvatarUrl && !blackAvatarUrl) return null;
+      return {
+        ...base,
+        ...(whiteAvatarUrl ? { whiteAvatarUrl } : {}),
+        ...(blackAvatarUrl ? { blackAvatarUrl } : {}),
+      };
+    });
+  }, [gameReview.review, avatars, analysis.tree, whiteName, blackName, patchReview]);
   const activeReviewedMove = reviewed.get(analysis.currentId) ?? null;
   const liveEval = topLine && engineState.fen === fen ? { score: topLine.score, sideToMove } : null;
   const reviewEval =
@@ -385,17 +548,6 @@ export function AnalysisWorkspace({
       : (liveEval ?? reviewEval);
   const reviewedMoves = useMemo(() => [...reviewed.values()], [reviewed]);
   const mainLineMoveCount = getMainLine(analysis.tree).length - 1;
-
-  const handleSelectPly = useCallback((ply: number) => {
-    setAnalysis((prev) => {
-      const target = getMainLine(prev.tree).find((node) => node.ply === ply);
-      return target ? goToNode(prev, target.id) : prev;
-    });
-  }, []);
-
-  const handleRunReview = () => {
-    void gameReview.run(mainLineToPgn(analysis.tree), loadedSource);
-  };
 
   const retrySides = useMemo<Side[]>(
     () => (gameReview.review ? retryDrillSides(gameReview.review) : []),
@@ -448,36 +600,52 @@ export function AnalysisWorkspace({
   );
 
   const handleBoardMove = useCallback((move: BoardMoveEvent) => {
+    liveBrilliantEligibleRef.current = true;
     setAnalysis(
       (prev) => playMove(prev, { from: move.from, to: move.to, promotion: move.promotion }) ?? prev,
     );
   }, []);
 
-  const handlePlayUci = useCallback((uci: string) => {
-    setAnalysis(
-      (prev) =>
-        playMove(prev, {
-          from: uci.slice(0, 2),
-          to: uci.slice(2, 4),
-          ...(uci.length === 5 ? { promotion: uci[4] as 'q' | 'r' | 'b' | 'n' } : {}),
-        }) ?? prev,
-    );
-  }, []);
-
-  /** Cue for a single-step move, describing the move that led to the position now shown. */
+  /**
+   * Cue for a step or jump, describing the move that led to the position now shown. Arriving
+   * forward or directly on a Brilliant move layers its own cue on top.
+   */
   const playStepSound = useCallback(
-    (next: AnalysisState) => {
+    (next: AnalysisState, allowBrilliant: boolean) => {
       if (next.currentId === analysis.currentId) return;
       const san = getCurrentNode(next).move?.san ?? '';
       playChessSound(soundKindFromSan(san), preferences.soundEnabled);
+      if (
+        allowBrilliant &&
+        preferences.soundEnabled &&
+        classifications[next.currentId] === 'Brilliant'
+      ) {
+        playChessSound('brilliant', true);
+      }
     },
-    [analysis.currentId, preferences.soundEnabled],
+    [analysis.currentId, classifications, preferences.soundEnabled],
+  );
+
+  const handlePlayUci = useCallback(
+    (uci: string) => {
+      const move = {
+        from: uci.slice(0, 2),
+        to: uci.slice(2, 4),
+        ...(uci.length === 5 ? { promotion: uci[4] as 'q' | 'r' | 'b' | 'n' } : {}),
+      };
+      liveBrilliantEligibleRef.current = true;
+      const next = playMove(analysis, move);
+      if (next) playStepSound(next, true);
+      setAnalysis((prev) => playMove(prev, move) ?? prev);
+    },
+    [analysis, playStepSound],
   );
 
   const handleNavigate = useCallback(
     (direction: NavigationDirection) => {
+      liveBrilliantEligibleRef.current = direction === 'next';
       if (direction === 'prev' || direction === 'next') {
-        playStepSound(navigate(analysis, direction));
+        playStepSound(navigate(analysis, direction), direction === 'next');
       }
       setAnalysis((prev) => navigate(prev, direction));
     },
@@ -485,8 +653,41 @@ export function AnalysisWorkspace({
   );
 
   const handleSelectNode = (id: string) => {
-    playStepSound(goToNode(analysis, id));
+    liveBrilliantEligibleRef.current = true;
+    playStepSound(goToNode(analysis, id), true);
     setAnalysis((prev) => goToNode(prev, id));
+  };
+
+  /** Jump to a main-line ply picked on the Evaluation Graph. */
+  const handleSelectPly = (ply: number) => {
+    const target = getMainLine(analysis.tree).find((node) => node.ply === ply);
+    if (target) handleSelectNode(target.id);
+  };
+
+  // Player bars follow the board, including the position of a Retry Drill.
+  const material = computeCapturedMaterial(drillFen ?? fen);
+  const players = resolveAnalysisPlayers({
+    headers: analysis.tree.headers,
+    review: gameReview.review,
+    importedGame,
+    whiteAvatarUrl: avatars.white,
+    blackAvatarUrl: avatars.black,
+  });
+  const bottomSide: Side = orientation;
+  const topSide: Side = orientation === 'white' ? 'black' : 'white';
+
+  const currentClassification = classifications[current.id];
+  const classificationBadge: BoardClassificationBadge | null =
+    !drillFen && current.move && currentClassification
+      ? { square: current.move.to, classification: currentClassification }
+      : null;
+
+  const handleRunReview = () => {
+    const pgn = mainLineToPgn(analysis.tree);
+    void runReview(pgn, loadedSource, {
+      whiteAvatarUrl: players.white.avatarUrl,
+      blackAvatarUrl: players.black.avatarUrl,
+    });
   };
 
   const handleLoad = (event: FormEvent) => {
@@ -498,6 +699,7 @@ export function AnalysisWorkspace({
     }
     const { kind, state } = parsed.value;
     exitDrill();
+    resetGameSession();
     setAnalysis(state);
     setHasLoadedGame(true);
     setInputError(null);
@@ -505,7 +707,8 @@ export function AnalysisWorkspace({
     setImportedUsername(null);
     setHeldEval(null);
     closeReview();
-    const { White: white, Black: black } = state.tree.headers;
+    const { White: white, Black: black, Site: site } = state.tree.headers;
+    const knownAvatars = isChesscomSite(site) ? loadAvatars({ white, black }) : {};
     setLoadedLabel(
       kind === 'fen'
         ? 'Loaded FEN position'
@@ -514,7 +717,7 @@ export function AnalysisWorkspace({
           : 'Loaded PGN game',
     );
     if (kind !== 'fen' && hasMoves(state)) {
-      void runReview(mainLineToPgn(state.tree), 'pgn');
+      void runReview(mainLineToPgn(state.tree), 'pgn', knownAvatars);
     }
   };
 
@@ -528,7 +731,15 @@ export function AnalysisWorkspace({
     }
     const { state } = parsed.value;
     exitDrill();
+    resetGameSession();
     setAnalysis(state);
+    setImportedGame(game);
+    const importOrientation = resolveImportOrientation(game, username);
+    if (importOrientation) setOrientation(importOrientation);
+    const knownAvatars =
+      game.platform === 'chesscom'
+        ? loadAvatars({ white: game.white.username, black: game.black.username })
+        : {};
     setHasLoadedGame(true);
     setInputError(null);
     setLoadedSource(game.platform);
@@ -539,7 +750,7 @@ export function AnalysisWorkspace({
       `Imported from ${IMPORT_PLATFORM_LABELS[game.platform]}: ${game.white.username} vs ${game.black.username}`,
     );
     if (hasMoves(state)) {
-      void runReview(mainLineToPgn(state.tree), game.platform);
+      void runReview(mainLineToPgn(state.tree), game.platform, knownAvatars);
     }
   };
 
@@ -557,6 +768,7 @@ export function AnalysisWorkspace({
 
   const handleReset = () => {
     exitDrill();
+    resetGameSession();
     setLoadedSource(undefined);
     setImportedUsername(null);
     setAnalysis(createAnalysisState());
@@ -826,6 +1038,12 @@ export function AnalysisWorkspace({
 
       <div className="grid items-start gap-6 lg:grid-cols-[minmax(0,600px)_minmax(0,1fr)]">
         <div className="analysis-board-row">
+          <PlayerBar
+            key={topSide}
+            position="top"
+            player={players[topSide]}
+            material={material[topSide]}
+          />
           <EvaluationBar
             score={barEval?.score ?? null}
             sideToMove={barEval?.sideToMove ?? sideToMove}
@@ -841,6 +1059,7 @@ export function AnalysisWorkspace({
             allowedColor={drillMoment ? drillMoment.side : 'both'}
             showCoordinates={preferences.showCoordinates}
             showSquareCoordinates={preferences.showSquareCoordinates}
+            classificationBadge={classificationBadge}
             soundEnabled={preferences.soundEnabled}
             enableKeyboardNavigation={!drillFen}
             showControls
@@ -853,6 +1072,12 @@ export function AnalysisWorkspace({
             onToggleCoordinates={(next) => void setShowCoordinates(next)}
             onToggleSquareCoordinates={(next) => void setShowSquareCoordinates(next)}
             onToggleSound={(next) => void setSoundEnabled(next)}
+          />
+          <PlayerBar
+            key={bottomSide}
+            position="bottom"
+            player={players[bottomSide]}
+            material={material[bottomSide]}
           />
           {reviewedMoves.length > 0 && (
             <div className="analysis-graph-row">

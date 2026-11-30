@@ -2,6 +2,43 @@
 @import 'chessground/assets/chessground.brown.css';
 @import 'chessground/assets/chessground.cburnett.css';
 
+/* Move Classification palette, shared by the board badge and the Analysis panels. */
+:root {
+  --cls-book: #b08d62;
+  --cls-brilliant: #36b5c4;
+  --cls-best: #7fba5a;
+  --cls-good: #93a87e;
+  --cls-inaccuracy: #e2bf45;
+  --cls-mistake: #e68a3c;
+  --cls-miss: #d86f8c;
+  --cls-blunder: #dc4f3c;
+}
+
+[data-classification='Book'] {
+  --cls-color: var(--cls-book);
+}
+[data-classification='Brilliant'] {
+  --cls-color: var(--cls-brilliant);
+}
+[data-classification='Best'] {
+  --cls-color: var(--cls-best);
+}
+[data-classification='Good'] {
+  --cls-color: var(--cls-good);
+}
+[data-classification='Inaccuracy'] {
+  --cls-color: var(--cls-inaccuracy);
+}
+[data-classification='Mistake'] {
+  --cls-color: var(--cls-mistake);
+}
+[data-classification='Miss'] {
+  --cls-color: var(--cls-miss);
+}
+[data-classification='Blunder'] {
+  --cls-color: var(--cls-blunder);
+}
+
 .chess-board-shell {
   display: flex;
   flex-direction: column;
@@ -51,10 +88,58 @@
 .magnum-cg-wrap coords {
   font-weight: 700;
   font-size: 11px;
+  line-height: 1;
+  opacity: 1;
 }
 
-/* Square Coords: a click-through 8×8 grid labelling each square in its top-right corner,
-   clear of Chessground's left-edge ranks and bottom-edge files. */
+/* Edge coords: Chessground offsets its two strips by fixed pixels, so re-lay them flush with the
+   board as one cell per square. Ranks sit bottom-left and files bottom-right at any board size. */
+.magnum-cg-wrap coords.ranks {
+  top: 0;
+  left: 0;
+  width: 12.5%;
+  height: 100%;
+}
+
+.magnum-cg-wrap coords.files {
+  bottom: 0;
+  left: 0;
+  width: 100%;
+  height: 12.5%;
+}
+
+.magnum-cg-wrap coords coord {
+  display: flex;
+  flex: 1 1 0;
+  align-items: flex-end;
+  box-sizing: border-box;
+  min-width: 0;
+  min-height: 0;
+  padding: 0 3px 3px;
+}
+
+.magnum-cg-wrap coords.ranks coord {
+  justify-content: flex-start;
+  transform: none;
+}
+
+.magnum-cg-wrap coords.files coord {
+  justify-content: flex-end;
+}
+
+/* The DOM order is always 1–8 / a–h, so which labels land on dark squares swaps with the side. */
+.magnum-cg-wrap.orientation-white coords coord:nth-child(odd),
+.magnum-cg-wrap.orientation-black coords coord:nth-child(even) {
+  color: #fff4e1;
+}
+
+.magnum-cg-wrap.orientation-white coords coord:nth-child(even),
+.magnum-cg-wrap.orientation-black coords coord:nth-child(odd) {
+  color: #342318;
+}
+
+/* Square Coords: a click-through 8×8 grid labelling each square in its top-left corner,
+   clear of the bottom-left ranks, bottom-right files and top-right Move Classification badge. */
 .square-coords-overlay {
   position: absolute;
   inset: 0;
@@ -71,10 +156,10 @@
 .square-coord {
   display: flex;
   align-items: flex-start;
-  justify-content: flex-end;
+  justify-content: flex-start;
   min-width: 0;
   min-height: 0;
-  padding: 3px 3px 0 0;
+  padding: 3px 0 0 3px;
   font:
     750 clamp(8px, 2.4cqw, 12px) / 1 system-ui,
     sans-serif;
@@ -87,6 +172,43 @@
 
 .square-coord.dark {
   color: #fff4e1;
+}
+
+/* Move Classification badge: the same click-through grid, one cell occupied. */
+.board-badge-overlay {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  grid-template-columns: repeat(8, minmax(0, 1fr));
+  grid-template-rows: repeat(8, minmax(0, 1fr));
+  /* Above resting pieces (2) and Square Coords (3), below animating (8) and dragged (11) pieces. */
+  z-index: 4;
+  pointer-events: none;
+  user-select: none;
+  container-type: inline-size;
+}
+
+.board-classification-badge {
+  justify-self: end;
+  align-self: start;
+  display: inline-grid;
+  place-items: center;
+  box-sizing: border-box;
+  min-width: clamp(13px, 3.6cqw, 22px);
+  height: clamp(13px, 3.6cqw, 22px);
+  margin: 2px 2px 0 0;
+  padding: 0 2px;
+  border: 1px solid rgba(23, 20, 15, 0.55);
+  border-radius: 999px;
+  color: #17140f;
+  background: var(--cls-color);
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.45);
+  font:
+    750 clamp(7.5px, 2cqw, 12px) / 1 system-ui,
+    sans-serif;
+  letter-spacing: -0.04em;
+  white-space: nowrap;
+  pointer-events: none;
 }
 
 .promotion-overlay {

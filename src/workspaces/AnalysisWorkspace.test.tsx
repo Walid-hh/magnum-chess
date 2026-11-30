@@ -1,12 +1,17 @@
-import { act, render, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { Chessground } from 'chessground';
+import type { Key } from 'chessground/types';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { STARTING_FEN, type GameReviewRecord } from '../domain';
 import { FakeEngineAdapter, fakeLine } from '../engine';
-import { ImportError, type GameImportAdapter } from '../import';
+import { ImportError, type GameImportAdapter, type ImportPlatform } from '../import';
+import * as sound from '../lib/sound';
 import { createMemoryStorage, setStorageRepository } from '../storage';
 import { resetAppStoreForTests, useAppStore } from '../store/useAppStore';
 import { AnalysisWorkspace } from './AnalysisWorkspace';
+
+vi.mock('chessground', { spy: true });
 
 const AFTER_E4 = 'rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq - 0 1';
 
@@ -31,6 +36,37 @@ const rightRailOrder = () =>
       name: /^(Load a game|Engine lines|Game Review|Game & variations)$/,
     })
     .map((heading) => heading.textContent);
+
+const boardStage = () => screen.getByRole('region', { name: 'Interactive chess board' });
+const boardBadge = () => boardStage().querySelector('[data-classification][data-square]');
+const clickButton = (name: string | RegExp) =>
+  fireEvent.click(screen.getByRole('button', { name }));
+const loadPosition = async (text: string) => {
+  fireEvent.change(screen.getByLabelText('Paste a PGN game or a FEN position'), {
+    target: { value: text },
+  });
+  await act(async () => clickButton('Load'));
+};
+
+function playBoardMove(from: Key, to: Key) {
+  const ground = vi.mocked(Chessground).mock.results.at(-1)?.value;
+  const after = ground?.state.movable.events.after;
+  if (!ground || !after) throw new Error('Expected a mounted Chessground with a move handler');
+  act(() => {
+    ground.move(from, to);
+    after(from, to, { premove: false });
+  });
+}
+
+function expectBoardBadge(classification: string, square: string) {
+  const badge = boardBadge();
+  expect
+    .soft([badge?.getAttribute('data-classification'), badge?.getAttribute('data-square')])
+    .toEqual([classification, square]);
+}
+
+const QUEEN_SACRIFICE_FEN = '6k1/6pp/8/8/8/8/3Q2PP/6K1 w - - 0 1';
+const AFTER_QH6 = '6k1/6pp/7Q/8/8/8/6PP/6K1 b - - 1 1';
 
 describe('Analysis workspace', () => {
   beforeEach(() => {
@@ -489,6 +525,31 @@ describe('Analysis workspace', () => {
       expect(screen.getByRole('region', { name: 'Game Review summary' })).toBeInTheDocument();
     });
 
+    it('shows the reviewed destination badge through Flip and hides it at root and in Retry Drill', async () => {
+      useAppStore.getState().setHandoff({
+        fen: STARTING_FEN,
+        sourceWorkspace: 'training-hub',
+        reviewId: drillReview.id,
+      });
+      await act(async () => renderWorkspace(new FakeEngineAdapter({ manual: true })));
+
+      expect(boardBadge()).toBeNull();
+      clickButton('Next move');
+      expectBoardBadge('Book', 'e4');
+      expect.soft(boardBadge()).toHaveStyle({ gridRow: '5', gridColumn: '5' });
+      clickButton('Flip board');
+      expect(boardStage()).toHaveAttribute('data-orientation', 'black');
+      expectBoardBadge('Book', 'e4');
+      expect.soft(boardBadge()).toHaveStyle({ gridRow: '4', gridColumn: '4' });
+
+      clickButton('Go to start');
+      expect(boardBadge()).toBeNull();
+      clickButton('Next move');
+      clickButton('Start Retry Drill');
+      expect(boardStage()).toHaveAttribute('data-fen', AFTER_E4);
+      expect(boardBadge()).toBeNull();
+    });
+
     it('starts a Retry Drill straight from a Training Hub handoff', async () => {
       useAppStore.getState().setHandoff({
         fen: STARTING_FEN,
@@ -569,6 +630,645 @@ describe('Analysis workspace', () => {
 
       expect(await screen.findByRole('alert')).toHaveTextContent('No Chess.com player named');
       expect(screen.queryByRole('list', { name: 'Imported games' })).not.toBeInTheDocument();
+    });
+  });
+
+  describe('Live Move Classification', () => {
+    it('shows Book on a manual opening move while the live search is pending', async () => {
+      const engine = new FakeEngineAdapter({ manual: true });
+      renderWorkspace(engine);
+
+      await act(async () => playBoardMove('e2', 'e4'));
+
+      expect(boardStage()).toHaveAttribute('data-fen', AFTER_E4);
+      expect(engine.isSearching).toBe(true);
+      expectBoardBadge('Book', 'e4');
+    });
+
+    it.each(['New board', 'load another game'] as const)(
+      'confirms a variation at depth 16, retains its badges on revisit, and clears them on %s',
+      async (reset) => {
+        vi.useFakeTimers();
+        try {
+          const engine = new FakeEngineAdapter({ manual: true });
+          renderWorkspace(engine);
+          await loadPosition('1. e4 e5 *');
+          clickButton('Next move');
+          expect(boardStage()).toHaveAttribute('data-fen', AFTER_E4);
+          // The Game Review supplies the evaluated e4 position. ...a6 leaves that eval intact.
+          playBoardMove('a7', 'a6');
+          const variation = within(screen.getByRole('group', { name: 'Side variation' }));
+          const childSearch = engine.calls.at(-1);
+          expect(childSearch?.fen).toBe(currentFen());
+          const reportDepth = async (depth: number) => {
+            await act(async () => {
+              childSearch?.options.onUpdate?.([fakeLine(1, { cp: 20 }, ['g1f3'], depth)]);
+              await vi.advanceTimersByTimeAsync(100);
+            });
+            expect(screen.getByText(`Depth ${depth}`)).toBeInTheDocument();
+          };
+
+          await reportDepth(15);
+          expect(boardBadge()).toBeNull();
+          expect(variation.queryByRole('img')).not.toBeInTheDocument();
+          await reportDepth(16);
+          expectBoardBadge('Best', 'a6');
+          expect.soft(variation.queryByRole('img', { name: 'Best' })).toBeInTheDocument();
+
+          clickButton('Previous move');
+          clickButton('1... a6');
+          expectBoardBadge('Best', 'a6');
+          expect.soft(variation.queryByRole('img', { name: 'Best' })).toBeInTheDocument();
+
+          if (reset === 'New board') {
+            clickButton('New board');
+            playBoardMove('e2', 'e4');
+          } else {
+            await loadPosition('1. e4 c5 *');
+            clickButton('Next move');
+          }
+          playBoardMove('a7', 'a6');
+          expect(boardBadge()).toBeNull();
+          expect(
+            within(screen.getByLabelText('Move list')).queryByRole('img', { name: 'Best' }),
+          ).not.toBeInTheDocument();
+        } finally {
+          vi.useRealTimers();
+        }
+      },
+    );
+
+    it('confirms a move with a forced reply when live search finishes below depth 16', async () => {
+      // After Qh6+, gxh6 is Black's only legal reply.
+      const before = '7k/5Kp1/8/8/8/8/3Q4/8 w - - 0 1';
+      const after = '7k/5Kp1/7Q/8/8/8/8/8 b - - 1 1';
+      const engine = new FakeEngineAdapter({
+        manual: true,
+        positions: {
+          [before]: [fakeLine(1, { cp: -500 }, ['d2h6'])],
+          [after]: [fakeLine(1, { cp: -500 }, ['g7h6'], 5)],
+        },
+      });
+      renderWorkspace(engine);
+      await loadPosition(before);
+      await act(async () => engine.finish());
+
+      playBoardMove('d2', 'h6');
+      expect(boardStage()).toHaveAttribute('data-fen', after);
+      expect(boardBadge()).toBeNull();
+      await act(async () => engine.finish());
+
+      expect(screen.getByText('Depth 5 · complete')).toBeInTheDocument();
+      expectBoardBadge('Best', 'h6');
+    });
+
+    it.each(['engine off', 'parent search pending'] as const)(
+      'leaves a non-book move unbadged with %s',
+      async (condition) => {
+        const engine = new FakeEngineAdapter({
+          manual: true,
+          positions: { [STARTING_FEN]: [fakeLine(1, { cp: 0 }, ['a2a3'])] },
+          fallback: [fakeLine(1, { cp: 0 }, ['a7a6'])],
+        });
+        renderWorkspace(engine);
+        if (condition === 'engine off') {
+          await act(async () => engine.finish());
+          clickButton('Engine');
+        }
+        const searchesBeforeMove = engine.calls.length;
+        playBoardMove('a2', 'a3');
+        await act(async () => engine.finish());
+
+        expect(boardStage()).toHaveAttribute('data-fen', expect.stringContaining('P7/1PPPPPPP'));
+        expect(boardBadge()).toBeNull();
+        expect(
+          within(screen.getByLabelText('Move list')).queryByRole('img'),
+        ).not.toBeInTheDocument();
+        expect(engine.calls).toHaveLength(
+          searchesBeforeMove + (condition === 'engine off' ? 0 : 1),
+        );
+
+        // The same move is classifiable once both prerequisites are present.
+        clickButton('New board');
+        if (condition === 'engine off') clickButton('Engine');
+        await act(async () => engine.finish());
+        playBoardMove('a2', 'a3');
+        await act(async () => engine.finish());
+        expectBoardBadge('Best', 'a3');
+      },
+    );
+  });
+
+  describe('Brilliant sound', () => {
+    it('layers the cue on forward steps and direct jumps, and skips it on backward steps or mute', async () => {
+      const playSound = vi.spyOn(sound, 'playChessSound').mockImplementation(() => {});
+      try {
+        const engine = new FakeEngineAdapter({
+          manual: true,
+          positions: {
+            [QUEEN_SACRIFICE_FEN]: [fakeLine(1, { cp: 400 }, ['d2h6'])],
+          },
+        });
+        const pgn = `[SetUp "1"]\n[FEN "${QUEEN_SACRIFICE_FEN}"]\n\n1. Qh6 gxh6 *`;
+        render(
+          <AnalysisWorkspace
+            engineFactory={() => engine}
+            reviewEngineFactory={() =>
+              new FakeEngineAdapter({
+                positions: {
+                  [QUEEN_SACRIFICE_FEN]: [fakeLine(1, { cp: 400 }, ['d2h6'])],
+                  [AFTER_QH6]: [fakeLine(1, { cp: -400 }, ['g7h6'])],
+                },
+                fallback: [fakeLine(1, { cp: 400 }, ['g2g3'])],
+              })
+            }
+          />,
+        );
+        await loadPosition(pgn);
+        expect(
+          within(screen.getByLabelText('Move list')).getByRole('img', { name: 'Brilliant' }),
+        ).toBeInTheDocument();
+        const brilliantCalls = () =>
+          playSound.mock.calls.filter(([kind]) => String(kind) === 'brilliant');
+        expect(brilliantCalls()).toEqual([]);
+
+        for (const target of ['Next move', '1. Qh6', /^Jump to 1\. Qh6 /]) {
+          clickButton('Go to start');
+          playSound.mockClear();
+          clickButton(target);
+          expect(boardStage()).toHaveAttribute('data-fen', AFTER_QH6);
+          expect.soft(playSound).toHaveBeenCalledWith('move', true);
+          expect.soft(brilliantCalls()).toEqual([['brilliant', true]]);
+        }
+
+        playSound.mockClear();
+        clickButton('Next move'); // gxh6 is not Brilliant.
+        clickButton('Previous move'); // Qh6, reached by going backward.
+        clickButton('Go to start');
+        expect(brilliantCalls()).toEqual([]);
+
+        await act(async () => engine.finish());
+        playSound.mockClear();
+        clickButton(/^Line 1: .*Qh6/);
+        expect(boardStage()).toHaveAttribute('data-fen', AFTER_QH6);
+        expect(playSound).toHaveBeenCalledWith('move', true);
+        clickButton('Go to start');
+        playSound.mockClear();
+
+        await act(async () => clickButton(/sound/i));
+        clickButton('Next move');
+        expect(boardStage()).toHaveAttribute('data-fen', AFTER_QH6);
+        expect(brilliantCalls()).toEqual([]);
+      } finally {
+        playSound.mockRestore();
+      }
+    });
+
+    it('plays the live Brilliant cue once at confirmation and stays quiet on backward revisit', async () => {
+      vi.useFakeTimers();
+      const playSound = vi.spyOn(sound, 'playChessSound').mockImplementation(() => {});
+      try {
+        const engine = new FakeEngineAdapter({
+          manual: true,
+          positions: {
+            [QUEEN_SACRIFICE_FEN]: [fakeLine(1, { cp: 400 }, ['d2h6'])],
+            [AFTER_QH6]: [fakeLine(1, { cp: -400 }, ['g7h6'], 16)],
+          },
+        });
+        renderWorkspace(engine);
+        await loadPosition(QUEEN_SACRIFICE_FEN);
+        await act(async () => engine.finish());
+
+        playBoardMove('d2', 'h6');
+        expect(playSound.mock.calls).toEqual([['move', true]]);
+        await act(async () => vi.advanceTimersByTimeAsync(100));
+        expect(screen.getByText('Depth 16')).toBeInTheDocument();
+        expect.soft(playSound.mock.calls).toEqual([
+          ['move', true],
+          ['brilliant', true],
+        ]);
+
+        await act(async () => engine.finish());
+        playBoardMove('g7', 'h6');
+        clickButton('Previous move');
+        expect(boardStage()).toHaveAttribute('data-fen', AFTER_QH6);
+        expect
+          .soft(playSound.mock.calls.filter(([kind]) => String(kind) === 'brilliant'))
+          .toEqual([['brilliant', true]]);
+      } finally {
+        playSound.mockRestore();
+        vi.useRealTimers();
+      }
+    });
+    it('shows the live Brilliant badge without a cue when the evaluation first settles after rewinding', async () => {
+      vi.useFakeTimers();
+      const playSound = vi.spyOn(sound, 'playChessSound').mockImplementation(() => {});
+      try {
+        const engine = new FakeEngineAdapter({
+          manual: true,
+          positions: {
+            [QUEEN_SACRIFICE_FEN]: [fakeLine(1, { cp: 400 }, ['d2h6'])],
+            [AFTER_QH6]: [fakeLine(1, { cp: -400 }, ['g7h6'], 16)],
+          },
+        });
+        renderWorkspace(engine);
+        await loadPosition(QUEEN_SACRIFICE_FEN);
+        await act(async () => engine.finish());
+
+        playBoardMove('d2', 'h6');
+        expect(boardBadge()).toBeNull();
+        playBoardMove('g7', 'h6');
+        clickButton('Previous move');
+        await act(async () => vi.advanceTimersByTimeAsync(100));
+
+        expectBoardBadge('Brilliant', 'h6');
+        expect(playSound.mock.calls.filter(([kind]) => kind === 'brilliant')).toEqual([]);
+      } finally {
+        playSound.mockRestore();
+        vi.useRealTimers();
+      }
+    });
+  });
+  describe('Player Bars', () => {
+    const namedPgn = '[White "Alice"]\n[Black "Ben"]\n\n1. e4 *';
+    const avatarUrls = {
+      alice: 'https://images.chesscomfiles.com/uploads/v1/user/123/avatar.png',
+      ben: 'https://images.chesscomfiles.com/uploads/v1/user/456/avatar.png',
+    };
+
+    const playerBars = () => Array.from(document.querySelectorAll<HTMLElement>('.player-bar'));
+    const barText = () => playerBars().map((bar) => bar.textContent);
+    const avatarSources = () =>
+      playerBars().map((bar) => bar.querySelector('img')?.getAttribute('src'));
+
+    function createImportAdapter(pgn = namedPgn) {
+      const fetchPlayerAvatar = vi.fn(async (_platform: ImportPlatform, username: string) => {
+        return avatarUrls[username.toLowerCase() as keyof typeof avatarUrls];
+      });
+      const adapter: GameImportAdapter & { fetchPlayerAvatar: typeof fetchPlayerAvatar } = {
+        fetchPlayerAvatar,
+        fetchRecentGames: async (platform) => [
+          {
+            id: `${platform}:g1`,
+            platform,
+            white: { username: 'Alice', rating: 2200 },
+            black: { username: 'Ben', rating: 2100 },
+            result: '*',
+            timeControl: '5+3',
+            playedAt: '2026-11-01T12:00:00.000Z',
+            pgn,
+            url:
+              platform === 'chesscom'
+                ? 'https://www.chess.com/game/live/1'
+                : 'https://lichess.org/g1',
+          },
+        ],
+      };
+      return adapter;
+    }
+
+    function deferAvatars(adapter: ReturnType<typeof createImportAdapter>) {
+      let release!: () => void;
+      const pending = new Promise<void>((resolve) => {
+        release = resolve;
+      });
+      const lookup = adapter.fetchPlayerAvatar.getMockImplementation();
+      if (!lookup) throw new Error('Expected an avatar lookup');
+      adapter.fetchPlayerAvatar.mockImplementation(async (...args) => {
+        await pending;
+        return lookup(...args);
+      });
+      return release;
+    }
+
+    const avatarRequests = (adapter: ReturnType<typeof createImportAdapter>) =>
+      adapter.fetchPlayerAvatar.mock.calls
+        .map(([platform, username]) => [platform, username.toLowerCase()])
+        .sort();
+
+    async function importAsBlack(platform: ImportPlatform) {
+      fireEvent.click(screen.getByRole('tab', { name: /Import from Chess.com/ }));
+      const site = platform === 'chesscom' ? 'Chess.com' : 'Lichess';
+      clickButton(site);
+      fireEvent.change(screen.getByLabelText(`${site} username`), { target: { value: 'bEN' } });
+      await act(async () => clickButton('Fetch games'));
+      await act(async () => clickButton(/Alice \(2200\) vs Ben/));
+    }
+
+    it('keeps both anonymous bars with king silhouettes on a blank board and a headerless FEN', async () => {
+      renderWorkspace(new FakeEngineAdapter({ manual: true }));
+
+      const expectAnonymousBars = () => {
+        expect
+          .soft(barText())
+          .toEqual([expect.stringMatching(/Black/), expect.stringMatching(/White/)]);
+        for (const bar of playerBars()) {
+          expect
+            .soft(
+              bar.querySelector('svg, [aria-label*="king" i]') !== null ||
+                /[♔♚]/.test(bar.textContent ?? ''),
+            )
+            .toBe(true);
+          expect(within(bar).queryByText(/%/)).not.toBeInTheDocument();
+        }
+      };
+      expectAnonymousBars();
+      await loadPosition(AFTER_E4);
+      expect(boardStage()).toHaveAttribute('data-fen', AFTER_E4);
+      expectAnonymousBars();
+    });
+
+    it('assigns PGN titles and ratings to the correct bars and swaps the bars on Flip', async () => {
+      renderWorkspace(new FakeEngineAdapter({ manual: true }));
+      await loadPosition(
+        '[WhiteTitle "GM"]\n[BlackTitle "IM"]\n[WhiteElo "2500"]\n[BlackElo "2400"]\n' + namedPgn,
+      );
+      const names = [
+        expect.stringMatching(/IM\s*Ben\s*\(2400\)/),
+        expect.stringMatching(/GM\s*Alice\s*\(2500\)/),
+      ];
+      expect.soft(barText()).toEqual(names);
+      clickButton('Flip board');
+      expect.soft(barText()).toEqual([...names].reverse());
+    });
+
+    it('groups all missing pieces and uses actual material after promotion', async () => {
+      renderWorkspace(new FakeEngineAdapter({ manual: true }));
+      // Black is missing two pawns and one of every other non-king piece.
+      await loadPosition('1nb1k2r/1pppppp1/8/8/8/8/PPPPPPPP/RNBQKBNR w - - 0 1');
+      const capturedGlyphs = () =>
+        playerBars().map((bar) => (bar.textContent ?? '').match(/[♙♘♗♖♕♟♞♝♜♛]/gu)?.join('') ?? '');
+      expect
+        .soft(capturedGlyphs())
+        .toEqual(['', expect.stringMatching(/^[♙♟]{2}[♘♞][♗♝][♖♜][♕♛]$/u)]);
+      expect
+        .soft(barText())
+        .toEqual([expect.not.stringMatching(/\+\d/), expect.stringContaining('+22')]);
+
+      // White replaced a pawn with a second queen. Black shows only the missing pawn.
+      await loadPosition('rnbqkbnr/pppppppp/8/8/8/8/QPPPPPPP/RNBQKBNR w KQkq - 0 1');
+      expect.soft(capturedGlyphs()).toEqual([expect.stringMatching(/^[♙♟]$/u), '']);
+      expect
+        .soft(barText())
+        .toEqual([expect.not.stringMatching(/\+\d/), expect.stringContaining('+8')]);
+    });
+
+    it.each(['chesscom', 'lichess'] as const)(
+      'orients %s imports to the searched player and only fetches Chess.com avatars',
+      async (platform) => {
+        const adapter = createImportAdapter();
+        renderWorkspace(new FakeEngineAdapter({ manual: true }), adapter);
+        await importAsBlack(platform);
+
+        expect.soft(boardStage()).toHaveAttribute('data-orientation', 'black');
+        expect
+          .soft(barText())
+          .toEqual([
+            expect.stringMatching(/Alice\s*\(2200\)/),
+            expect.stringMatching(/Ben\s*\(2100\)/),
+          ]);
+        if (platform === 'chesscom') {
+          expect
+            .soft(adapter.fetchPlayerAvatar.mock.calls)
+            .toEqual(
+              expect.arrayContaining([
+                expect.arrayContaining(['chesscom', 'Alice']),
+                expect.arrayContaining(['chesscom', 'Ben']),
+              ]),
+            );
+          expect.soft(avatarSources()).toEqual([avatarUrls.alice, avatarUrls.ben]);
+        } else {
+          expect(adapter.fetchPlayerAvatar).not.toHaveBeenCalled();
+          expect
+            .soft(barText())
+            .toEqual([expect.stringMatching(/^A\s*Alice/), expect.stringMatching(/^B\s*Ben/)]);
+          expect(playerBars().flatMap((bar) => Array.from(bar.querySelectorAll('img')))).toEqual(
+            [],
+          );
+        }
+
+        clickButton('Flip board');
+        expect.soft(boardStage()).toHaveAttribute('data-orientation', 'white');
+        expect
+          .soft(barText())
+          .toEqual([expect.stringContaining('Ben'), expect.stringContaining('Alice')]);
+      },
+    );
+
+    it('fetches both avatars for Chess.com Site PGNs and replaces a failed image with a monogram', async () => {
+      const adapter = createImportAdapter();
+      renderWorkspace(new FakeEngineAdapter({ manual: true }), adapter);
+      await loadPosition('[Site "cHeSs.CoM"]\n' + namedPgn);
+
+      expect.soft(avatarRequests(adapter)).toEqual([
+        ['chesscom', 'alice'],
+        ['chesscom', 'ben'],
+      ]);
+      expect.soft(avatarSources()).toEqual([avatarUrls.ben, avatarUrls.alice]);
+
+      const aliceBar = playerBars()[1];
+      const aliceAvatar = aliceBar?.querySelector('img');
+      if (aliceBar && aliceAvatar) {
+        fireEvent.error(aliceAvatar);
+        expect(within(aliceBar).getByText('A', { exact: true })).toBeInTheDocument();
+        expect(aliceBar.querySelector('img')).toBeNull();
+        expect(avatarSources()[0]).toBe(avatarUrls.ben);
+      }
+    });
+
+    it('uses monograms without fetching avatars for a host-spoofed Chess.com Site header', async () => {
+      const adapter = createImportAdapter();
+      renderWorkspace(new FakeEngineAdapter({ manual: true }), adapter);
+      await loadPosition('[Site "https://chess.com.example.org"]\n' + namedPgn);
+
+      expect.soft(adapter.fetchPlayerAvatar).not.toHaveBeenCalled();
+      expect(avatarSources()).toEqual([undefined, undefined]);
+      expect(barText()).toEqual([
+        expect.stringMatching(/^B\s*Ben/),
+        expect.stringMatching(/^A\s*Alice/),
+      ]);
+    });
+
+    it.each([
+      { order: 'avatars arrive before the Retry Drill finishes', slowSave: false },
+      { order: 'avatars arrive during the Retry Drill completion write', slowSave: true },
+    ])('preserves avatars and solved plies when $order', async ({ slowSave }) => {
+      const storage = createMemoryStorage();
+      const saveGameReview = vi.fn(storage.saveGameReview);
+      setStorageRepository({ ...storage, saveGameReview });
+      const adapter = createImportAdapter(namedPgn.replace('1. e4 *', '1. e4 f6 *'));
+      const releaseAvatars = deferAvatars(adapter);
+      const engine = new FakeEngineAdapter({ manual: true });
+      render(
+        <AnalysisWorkspace
+          engineFactory={() => engine}
+          gameImportAdapter={adapter}
+          reviewEngineFactory={() =>
+            new FakeEngineAdapter({
+              positions: {
+                [STARTING_FEN]: [fakeLine(1, { cp: 20 }, ['e2e4'])],
+                [AFTER_E4]: [fakeLine(1, { cp: -20 }, ['e7e5'])],
+              },
+              fallback: [fakeLine(1, { cp: 350 }, ['d2d4'])],
+            })
+          }
+        />,
+      );
+      await importAsBlack('chesscom');
+      clickButton('Start Retry Drill');
+      if (!slowSave) await act(async () => releaseAvatars());
+      await act(async () => playBoardMove('e7', 'e5'));
+      const expectedReview = expect.objectContaining({
+        whiteAvatarUrl: avatarUrls.alice,
+        blackAvatarUrl: avatarUrls.ben,
+        retryCompletedPlies: [2],
+      });
+
+      if (!slowSave) {
+        const savedAtCompletion = await act(async () => {
+          clickButton('Finish Drill');
+          // Read the completion write before an avatar effect can repair a stale record.
+          return storage.listGameReviews();
+        });
+        expect(savedAtCompletion).toEqual([expectedReview]);
+        return;
+      }
+
+      let releaseSave!: () => void;
+      const saveGate = new Promise<void>((resolve) => {
+        releaseSave = resolve;
+      });
+      saveGameReview.mockClear();
+      saveGameReview.mockImplementationOnce(async (record) => {
+        await saveGate;
+        await storage.saveGameReview(record);
+      });
+
+      try {
+        await act(async () => clickButton('Finish Drill'));
+        expect(screen.getByRole('region', { name: 'Retry Drill summary' })).toBeInTheDocument();
+        expect(saveGameReview).toHaveBeenNthCalledWith(
+          1,
+          expect.objectContaining({ retryCompletedPlies: [2] }),
+        );
+        await act(async () => releaseAvatars());
+        expect(avatarSources().sort()).toEqual([avatarUrls.alice, avatarUrls.ben]);
+      } finally {
+        await act(async () => releaseSave());
+      }
+
+      expect(await storage.listGameReviews()).toEqual([expectedReview]);
+    });
+
+    it('keeps late avatars and solved Retry Drill plies when reopening a stale Saved Reviews entry before list refresh finishes', async () => {
+      const storage = createMemoryStorage();
+      let gateList = false;
+      let releaseList!: () => void;
+      const listGate = new Promise<void>((resolve) => {
+        releaseList = resolve;
+      });
+      const listGameReviews = vi.fn(async () => {
+        if (gateList) await listGate;
+        return storage.listGameReviews();
+      });
+      setStorageRepository({ ...storage, listGameReviews });
+      const adapter = createImportAdapter(namedPgn.replace('1. e4 *', '1. e4 f6 *'));
+      const releaseAvatars = deferAvatars(adapter);
+      render(
+        <AnalysisWorkspace
+          engineFactory={() => new FakeEngineAdapter({ manual: true })}
+          gameImportAdapter={adapter}
+          reviewEngineFactory={() =>
+            new FakeEngineAdapter({
+              positions: {
+                [STARTING_FEN]: [fakeLine(1, { cp: 20 }, ['e2e4'])],
+                [AFTER_E4]: [fakeLine(1, { cp: -20 }, ['e7e5'])],
+              },
+              fallback: [fakeLine(1, { cp: 350 }, ['d2d4'])],
+            })
+          }
+        />,
+      );
+      await importAsBlack('chesscom');
+      // Hold refreshSaved() after the avatar write settles so Saved Reviews keeps the stale pre-avatar snapshot.
+      gateList = true;
+      try {
+        await act(async () => releaseAvatars());
+        fireEvent.click(screen.getByText(/Saved Reviews/));
+        await act(async () => {
+          fireEvent.click(screen.getByRole('button', { name: /Alice vs Ben/ }));
+        });
+        expect.soft(avatarSources().sort()).toEqual([avatarUrls.alice, avatarUrls.ben]);
+        clickButton('Start Retry Drill');
+        await act(async () => playBoardMove('e7', 'e5'));
+        await act(async () => clickButton('Finish Drill'));
+      } finally {
+        gateList = false;
+        await act(async () => releaseList());
+      }
+
+      expect(await storage.listGameReviews()).toEqual([
+        expect.objectContaining({
+          whiteAvatarUrl: avatarUrls.alice,
+          blackAvatarUrl: avatarUrls.ben,
+          retryCompletedPlies: [2],
+        }),
+      ]);
+    });
+
+    it('saves late Chess.com avatars for a headerless imported PGN', async () => {
+      const storage = createMemoryStorage();
+      setStorageRepository(storage);
+      const adapter = createImportAdapter('1. e4 *');
+      const releaseAvatars = deferAvatars(adapter);
+      renderWorkspace(new FakeEngineAdapter({ manual: true }), adapter);
+      await importAsBlack('chesscom');
+
+      expect(await storage.listGameReviews()).toEqual([
+        expect.objectContaining({
+          source: 'chesscom',
+          moves: [expect.objectContaining({ san: 'e4' })],
+        }),
+      ]);
+      await act(async () => releaseAvatars());
+
+      expect(await storage.listGameReviews()).toEqual([
+        expect.objectContaining({
+          whiteAvatarUrl: avatarUrls.alice,
+          blackAvatarUrl: avatarUrls.ben,
+        }),
+      ]);
+    });
+
+    it('persists Chess.com avatars with Game Review and restores them on reopen without another fetch', async () => {
+      const storage = createMemoryStorage();
+      setStorageRepository(storage);
+      const adapter = createImportAdapter();
+      const { unmount } = renderWorkspace(new FakeEngineAdapter({ manual: true }), adapter);
+      await importAsBlack('chesscom');
+
+      const [saved] = await storage.listGameReviews();
+      if (!saved) throw new Error('Expected the imported Game Review to be saved');
+      expect.soft(saved).toMatchObject({
+        whiteAvatarUrl: avatarUrls.alice,
+        blackAvatarUrl: avatarUrls.ben,
+      });
+      unmount();
+
+      // Remount with a fresh adapter so a session cache cannot stand in for persisted URLs.
+      const reopenedAdapter = createImportAdapter();
+      useAppStore.getState().setHandoff({
+        fen: STARTING_FEN,
+        sourceWorkspace: 'training-hub',
+        reviewId: saved.id,
+      });
+      await act(async () =>
+        renderWorkspace(new FakeEngineAdapter({ manual: true }), reopenedAdapter),
+      );
+
+      expect(screen.getByRole('region', { name: 'Game Review summary' })).toBeInTheDocument();
+      expect.soft(avatarSources().sort()).toEqual([avatarUrls.alice, avatarUrls.ben]);
+      expect(reopenedAdapter.fetchPlayerAvatar).not.toHaveBeenCalled();
     });
   });
 });

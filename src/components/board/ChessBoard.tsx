@@ -36,6 +36,9 @@ import {
   isKingInCheck,
   isPromotionMove,
   keyToNavigationDirection,
+  MOVE_CLASSIFICATION_SYMBOLS,
+  squareToGridPosition,
+  type BoardClassificationBadge,
   type BoardMoveEvent,
   type NavigationDirection,
 } from './boardLogic';
@@ -50,8 +53,10 @@ export interface ChessBoardProps {
   arrows?: BoardArrow[];
   highlights?: BoardSquareHighlight[];
   showCoordinates?: boolean;
-  /** Labels every square in its top-right corner; independent of `showCoordinates`. */
+  /** Labels every square in its top-left corner; independent of `showCoordinates`. */
   showSquareCoordinates?: boolean;
+  /** Pins a Move Classification badge inside the top-right corner of one square. */
+  classificationBadge?: BoardClassificationBadge | null;
   soundEnabled?: boolean;
   enableKeyboardNavigation?: boolean;
   showControls?: boolean;
@@ -94,6 +99,7 @@ export function ChessBoard({
   highlights = [],
   showCoordinates = true,
   showSquareCoordinates = false,
+  classificationBadge,
   soundEnabled = true,
   enableKeyboardNavigation = false,
   showControls = false,
@@ -332,6 +338,20 @@ export function ChessBoard({
                 {square}
               </span>
             ))}
+          </div>
+        )}
+        {classificationBadge && (
+          <div className="board-badge-overlay">
+            <span
+              className="board-classification-badge"
+              data-classification={classificationBadge.classification}
+              data-square={classificationBadge.square}
+              role="img"
+              aria-label={classificationBadge.classification}
+              style={squareToGridPosition(classificationBadge.square, orientation)}
+            >
+              {MOVE_CLASSIFICATION_SYMBOLS[classificationBadge.classification]}
+            </span>
           </div>
         )}
         {pendingPromotion && (

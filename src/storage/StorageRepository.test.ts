@@ -53,6 +53,18 @@ describe.each(adapters)('StorageRepository ($name)', ({ create }) => {
     storage = create();
   });
 
+  it('round-trips both player avatars on a saved Game Review', async () => {
+    const avatars = {
+      whiteAvatarUrl: 'https://images.chesscomfiles.com/uploads/v1/user/123/white.png',
+      blackAvatarUrl: 'https://images.chesscomfiles.com/uploads/v1/user/456/black.png',
+    };
+    const review = { ...sampleReview(), ...avatars };
+
+    await storage.saveGameReview(review);
+
+    expect(await storage.getGameReview(review.id)).toMatchObject(avatars);
+  });
+
   it('returns dark-first default preferences and merges partial updates', async () => {
     const defaults = await storage.getPreferences();
     expect(defaults).toEqual({
@@ -199,6 +211,44 @@ describe.each(adapters)('StorageRepository ($name)', ({ create }) => {
 describe('createBrowserStorage resilience', () => {
   beforeEach(() => {
     localStorage.clear();
+  });
+
+  it.each([
+    { name: 'missing avatar fields', fields: {} },
+    {
+      name: 'corrupt non-string player names and avatars',
+      fields: { whitePlayer: 42, blackPlayer: {}, whiteAvatarUrl: 42, blackAvatarUrl: {} },
+    },
+    {
+      name: 'non-HTTPS avatars',
+      fields: {
+        whiteAvatarUrl: 'http://images.chesscomfiles.com/white.png',
+        blackAvatarUrl: 'http://images.chesscomfiles.com/black.png',
+      },
+    },
+    {
+      name: 'avatars on an untrusted HTTPS host',
+      fields: {
+        whiteAvatarUrl: 'https://evil.example/white.png',
+        blackAvatarUrl: 'https://evil.example/black.png',
+      },
+    },
+  ])('normalizes a raw Game Review with $name', async ({ fields }) => {
+    const dbName = `magnum-review-avatars-${crypto.randomUUID()}`;
+    const storage = createBrowserStorage({ dbName });
+    await storage.listGameReviews();
+    const review = sampleReview();
+    const db = await openDB(dbName);
+    try {
+      await db.put('gameReviews', { ...review, ...fields });
+    } finally {
+      db.close();
+    }
+
+    const { whitePlayer, blackPlayer, ...withoutPlayers } = review;
+    expect(await storage.getGameReview(review.id)).toStrictEqual(
+      'whitePlayer' in fields ? withoutPlayers : { ...withoutPlayers, whitePlayer, blackPlayer },
+    );
   });
 
   it('defaults legacy Square Coords to off while preserving saved preferences', async () => {

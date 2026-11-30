@@ -1,6 +1,11 @@
 import { describe, expect, it, vi } from 'vitest';
 import { createGameImportAdapter } from './gameImport';
-import { ImportError, type FetchLike, type ImportPlatform } from './types';
+import {
+  ImportError,
+  type FetchLike,
+  type FetchRecentGamesOptions,
+  type ImportPlatform,
+} from './types';
 
 function json(body: unknown, status = 200): Response {
   return new Response(JSON.stringify(body), { status });
@@ -10,6 +15,93 @@ function json(body: unknown, status = 200): Response {
 function stubFetch(routes: Record<string, () => Response>) {
   return vi.fn<FetchLike>(async (url) => (routes[url] ?? (() => json({}, 404)))());
 }
+
+function playerAvatarLookup(fetch: FetchLike) {
+  const adapter = createGameImportAdapter({ fetch });
+  const fetchAvatar = (
+    adapter as {
+      fetchPlayerAvatar?: (
+        platform: ImportPlatform,
+        username: string,
+        options?: FetchRecentGamesOptions,
+      ) => Promise<string | undefined>;
+    }
+  ).fetchPlayerAvatar;
+  expect(fetchAvatar).toBeTypeOf('function');
+  return fetchAvatar!.bind(adapter);
+}
+
+describe('Chess.com player avatar lookup', () => {
+  const profileUrl = 'https://api.chess.com/pub/player/magnus';
+  const avatar = 'https://images.chesscomfiles.com/uploads/v1/user/123/avatar.png';
+
+  it('returns the trusted HTTPS avatar from the lowercase player profile URL', async () => {
+    const fetch = stubFetch({ [profileUrl]: () => json({ avatar }) });
+
+    await expect(playerAvatarLookup(fetch)('chesscom', 'Magnus')).resolves.toBe(avatar);
+    expect(fetch.mock.calls.map(([url]) => url)).toEqual([profileUrl]);
+  });
+
+  it.each([
+    {
+      name: 'a non-HTTPS avatar',
+      response: () => json({ avatar: 'http://images.chesscomfiles.com/a.png' }),
+    },
+    {
+      name: 'an untrusted HTTPS host',
+      response: () => json({ avatar: 'https://evil.example/a.png' }),
+    },
+    { name: 'HTTP 404', response: () => json({ avatar }, 404) },
+    { name: 'HTTP 429', response: () => json({ avatar }, 429) },
+    { name: 'malformed JSON', response: () => new Response('{not JSON') },
+    { name: 'a missing avatar field', response: () => json({ username: 'magnus' }) },
+  ])('resolves to undefined for $name', async ({ response }) => {
+    const fetch = vi.fn<FetchLike>().mockImplementation(async () => response());
+
+    await expect(playerAvatarLookup(fetch)('chesscom', 'magnus')).resolves.toBeUndefined();
+    expect(fetch).toHaveBeenCalled();
+  });
+
+  it('resolves to undefined when fetch rejects', async () => {
+    const fetch = vi.fn<FetchLike>().mockRejectedValue(new TypeError('Failed to fetch'));
+
+    await expect(playerAvatarLookup(fetch)('chesscom', 'magnus')).resolves.toBeUndefined();
+    expect(fetch).toHaveBeenCalled();
+  });
+
+  it.each<{ name: string; platform: ImportPlatform; username: string }>([
+    { name: 'an invalid Chess.com username', platform: 'chesscom', username: 'bad name!' },
+    { name: 'a Lichess player', platform: 'lichess', username: 'magnus' },
+  ])('skips the network and resolves to undefined for $name', async ({ platform, username }) => {
+    const fetch = vi.fn<FetchLike>();
+
+    await expect(playerAvatarLookup(fetch)(platform, username)).resolves.toBeUndefined();
+    expect(fetch).not.toHaveBeenCalled();
+  });
+
+  it('aborts a stalled profile fetch at the timeout and resolves to undefined', async () => {
+    vi.useFakeTimers();
+    try {
+      const fetch = vi.fn<FetchLike>(
+        (_url, init) =>
+          new Promise<Response>((_resolve, reject) => {
+            init?.signal?.addEventListener('abort', () => {
+              reject(new DOMException('Aborted', 'AbortError'));
+            });
+          }),
+      );
+      const outcome = playerAvatarLookup(fetch)('chesscom', 'magnus', { timeoutMs: 1000 }).catch(
+        (error: unknown) => error,
+      );
+
+      await vi.advanceTimersByTimeAsync(1000);
+      expect(fetch.mock.calls[0]?.[1]?.signal?.aborted).toBe(true);
+      expect(await outcome).toBeUndefined();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+});
 
 const ARCHIVES = 'https://api.chess.com/pub/player/magnus/games/archives';
 const OCT = 'https://api.chess.com/pub/player/magnus/games/2026/10';

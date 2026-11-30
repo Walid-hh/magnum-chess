@@ -7,6 +7,7 @@ import {
   type GameTree,
 } from '../analysis';
 import {
+  isTrustedChesscomAvatarUrl,
   STARTING_FEN,
   type EvaluatedMove,
   type GameReviewRecord,
@@ -49,6 +50,9 @@ export interface RunGameReviewOptions {
   /** Record id; defaults to a fresh unique id. */
   id?: string;
   source?: GameSource;
+  /** Public Chess.com avatars to save with the record; untrusted URLs are dropped. */
+  whiteAvatarUrl?: string;
+  blackAvatarUrl?: string;
   now?: () => Date;
 }
 
@@ -57,12 +61,19 @@ interface PositionEval {
   bestUci?: string;
 }
 
-/** Engine-free score for finished games: checkmate (`mate 0`) or a drawn terminal position. */
-function terminalScore(fen: string): EngineScore | null {
-  const chess = new Chess(fen);
-  if (chess.isCheckmate()) return { type: 'mate', value: 0 };
-  if (chess.isStalemate() || chess.isInsufficientMaterial()) return { type: 'cp', value: 0 };
-  return null;
+/**
+ * Engine-free score for finished games: checkmate (`mate 0`) or a drawn terminal position.
+ * `null` for a game still in progress or an unreadable FEN.
+ */
+export function terminalScore(fen: string): EngineScore | null {
+  try {
+    const chess = new Chess(fen);
+    if (chess.isCheckmate()) return { type: 'mate', value: 0 };
+    if (chess.isStalemate() || chess.isInsufficientMaterial()) return { type: 'cp', value: 0 };
+    return null;
+  } catch {
+    return null;
+  }
 }
 
 /** Serialize a game tree's main line (headers included) as PGN. */
@@ -208,6 +219,7 @@ export async function runGameReview(
   const opening = identifyOpening(fens);
   const timestamp = (options.now?.() ?? new Date()).toISOString();
   const { White: whitePlayer, Black: blackPlayer, Result: result } = tree.headers;
+  const { whiteAvatarUrl, blackAvatarUrl } = options;
   const record: GameReviewRecord = {
     id: options.id ?? createReviewId(),
     title: reviewTitle(tree.headers, opening?.name),
@@ -216,6 +228,8 @@ export async function runGameReview(
     updatedAt: timestamp,
     ...(whitePlayer ? { whitePlayer } : {}),
     ...(blackPlayer ? { blackPlayer } : {}),
+    ...(isTrustedChesscomAvatarUrl(whiteAvatarUrl) ? { whiteAvatarUrl } : {}),
+    ...(isTrustedChesscomAvatarUrl(blackAvatarUrl) ? { blackAvatarUrl } : {}),
     ...(result ? { result } : {}),
     ...(options.source ? { source: options.source } : {}),
     ...(opening ? { opening: `${opening.eco} ${opening.name}` } : {}),
