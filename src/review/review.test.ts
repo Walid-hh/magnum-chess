@@ -7,10 +7,17 @@ import {
   isAbortError,
   resolvePoolSize,
   type EngineLine,
+  type EngineScore,
 } from '../engine';
 import { createMemoryStorage } from '../storage';
-import { classifyByExpectedPointsLoss, classifyMove, sideAccuracy } from './classify';
-import { runGameReview } from './gameReview';
+import {
+  classifyByExpectedPointsLoss,
+  classifyMove,
+  moveAccuracy,
+  runGameReview,
+  sideAccuracy,
+  type AccuracyMove,
+} from './index';
 
 /** FENs reached by playing `sans` from `fen`, starting with `fen` itself. */
 function positions(sans: string[], fen = STARTING_FEN): string[] {
@@ -36,8 +43,11 @@ function enginePool(script: Record<string, EngineLine[]>, manual = false) {
 describe('Move Classification', () => {
   it.each([
     { loss: 0.02, expected: 'Best' },
+    { loss: 0.0201, expected: 'Good' },
     { loss: 0.05, expected: 'Good' },
+    { loss: 0.0501, expected: 'Inaccuracy' },
     { loss: 0.1, expected: 'Inaccuracy' },
+    { loss: 0.1001, expected: 'Mistake' },
     { loss: 0.2, expected: 'Mistake' },
     { loss: 0.2001, expected: 'Blunder' },
   ])('classifies an expected-points loss of $loss as $expected', ({ loss, expected }) => {
@@ -106,48 +116,209 @@ describe('Move Classification', () => {
     expect(result.classification).toBe(expected);
   });
 
+  const [, afterE4, afterE5, afterNf3] = positions(['e4', 'e5', 'Nf3']) as [
+    string,
+    string,
+    string,
+    string,
+  ];
+  const cp = (value: number): EngineScore => ({ type: 'cp', value });
+  const mate = (value: number): EngineScore => ({ type: 'mate', value });
+
+  function classifyReply(
+    bestScore: EngineScore,
+    scoreAfter: EngineScore,
+    previous?: 'Inaccuracy' | 'Mistake' | 'Blunder',
+  ) {
+    return classifyMove(
+      { fenBefore: afterE5, fenAfter: afterNf3, uci: 'g1f3', bestScore, scoreAfter },
+      {
+        isBook: false,
+        previous: previous && { fenBefore: afterE4, uci: 'e7e5', classification: previous },
+      },
+    );
+  }
+
   it.each([
-    { previous: 'Mistake' as const, cpAfter: 50, expected: 'Miss' },
-    { previous: 'Inaccuracy' as const, cpAfter: 50, expected: 'Blunder' },
-    // Collapsing into a lost position is a plain Blunder, not a Miss.
-    { previous: 'Blunder' as const, cpAfter: -500, expected: 'Blunder' },
-  ])(
-    'a +5 advantage dropped to $cpAfter cp after an opponent $previous is a $expected',
-    ({ previous, cpAfter, expected }) => {
-      const [, before, after, next] = positions(['e4', 'e5', 'Nf3']) as string[] as [
-        string,
-        string,
-        string,
-        string,
-      ];
-      const result = classifyMove(
-        {
-          fenBefore: after,
-          fenAfter: next,
-          uci: 'g1f3',
-          bestScore: { type: 'cp', value: 500 },
-          bestUci: 'd1h5',
-          scoreAfter: { type: 'cp', value: cpAfter },
-        },
-        { isBook: false, previous: { fenBefore: before, uci: 'e7e5', classification: previous } },
-      );
-      expect(result.classification).toBe(expected);
+    { previous: 'Mistake', before: 120, after: 0, expected: 'Miss' },
+    { previous: 'Mistake', before: 500, after: 50, expected: 'Miss' },
+    { previous: 'Inaccuracy', before: 500, after: 50, expected: 'Blunder' },
+    // About 0.48 → 0.34 expected points, a Mistake-sized loss.
+    { previous: 'Blunder', before: -22, after: -180, expected: 'Mistake' },
+    // About 0.60 → 0.30 expected points, a Blunder-sized loss.
+    { previous: 'Mistake', before: 110, after: -230, expected: 'Blunder' },
+  ] as const)(
+    'classifies $before to $after cp after an opponent $previous as $expected',
+    ({ previous, before, after, expected }) => {
+      expect(classifyReply(cp(before), cp(after), previous).classification).toBe(expected);
     },
   );
 
-  it('averages move accuracy per side, counting Book moves as 100%', () => {
-    // A 50-point win-percentage drop scores 103.1668·e^(−0.04354·50) − 3.1669 ≈ 8.53%.
-    expect(
-      sideAccuracy(
-        [
-          // Book moves score 100% even when the engine dislikes the theory.
-          { classification: 'Book', expectedPointsLoss: 0.3, side: 'white' },
-          { classification: 'Blunder', expectedPointsLoss: 0.5, side: 'white' },
-          { classification: 'Best', expectedPointsLoss: 0, side: 'black' },
-        ],
-        'white',
-      ),
-    ).toBe(54.3);
+  it.each([
+    { name: 'already behind in a non-mating position', before: cp(-900) },
+    { name: 'winning with a forced mate', before: mate(2) },
+  ])('classifies allowing an opponent forced mate as Blunder when $name', ({ before }) => {
+    const result = classifyReply(before, mate(-3), 'Blunder');
+    expect(result.classification).toBe('Blunder');
+    expect(result.allowedForcedMate).toBe(true);
+    expect(moveAccuracy(result.expectedPointsLoss, result)).toBe(0);
+  });
+
+  it.each([
+    { after: 298, previous: 'Blunder' as const, expected: 'Blunder' },
+    { after: 299, previous: undefined, expected: 'Mistake' },
+    { after: 900, previous: undefined, expected: 'Mistake' },
+    { after: 900, previous: 'Mistake' as const, expected: 'Miss' },
+  ])(
+    'classifies dropping mate to +$after cp after $previous as $expected',
+    ({ after, previous, expected }) => {
+      const result = classifyReply(mate(2), cp(after), previous);
+      expect(result.classification).toBe(expected);
+      expect(moveAccuracy(result.expectedPointsLoss, result)).toBeGreaterThan(0);
+    },
+  );
+
+  it('scores a missed forced mate into +400 cp as a Mistake with nonzero accuracy', () => {
+    const result = classifyReply(mate(2), cp(400));
+    const accuracy = moveAccuracy(result.expectedPointsLoss, result);
+
+    expect(result.classification).toBe('Mistake');
+    expect(accuracy).toBeGreaterThan(20);
+    expect(accuracy).toBeLessThanOrEqual(45);
+  });
+
+  it('keeps a slower forced mate in the Best or Good band', () => {
+    const { classification } = classifyReply(mate(2), mate(5), 'Mistake');
+    expect(['Best', 'Good']).toContain(classification);
+  });
+
+  it.each([
+    { before: 1400, after: 900, expected: 'Good' },
+    { before: 900, after: 400, expected: 'Mistake' },
+    { before: 900, after: 200, expected: 'Blunder' },
+  ])('classifies +$before to +$after cp as $expected', ({ before, after, expected }) => {
+    expect(classifyReply(cp(before), cp(after)).classification).toBe(expected);
+  });
+});
+
+describe('Game Review accuracy', () => {
+  it('excludes Book moves and the other side from accuracy aggregation', () => {
+    const moves: AccuracyMove[] = [
+      { classification: 'Book', expectedPointsLoss: 0.3, side: 'white' },
+      { classification: 'Blunder', expectedPointsLoss: 0.35, side: 'white' },
+      { classification: 'Book', expectedPointsLoss: 0.3, side: 'black' },
+    ];
+    expect(sideAccuracy(moves, 'white')).toBeLessThan(30);
+    expect(sideAccuracy(moves, 'black')).toBe(100);
+  });
+
+  it('gives full move accuracy at the Best boundary even with a large centipawn loss or error label', () => {
+    expect.soft(moveAccuracy(0.02, { cpLoss: 500 })).toBe(100);
+    expect(moveAccuracy(0.02, { classification: 'Inaccuracy' })).toBe(100);
+  });
+
+  it('decays smoothly across error bands without classification caps', () => {
+    const inaccuracy = moveAccuracy(0.075, { classification: 'Inaccuracy' });
+    const mistake = moveAccuracy(0.15, { classification: 'Mistake' });
+    const blunder = moveAccuracy(0.25, { classification: 'Blunder' });
+
+    expect.soft(inaccuracy).toBeGreaterThan(65);
+    expect.soft(inaccuracy).toBeLessThanOrEqual(75);
+    expect.soft(mistake).toBeGreaterThan(35);
+    expect.soft(mistake).toBeLessThanOrEqual(48);
+    expect.soft(blunder).toBeGreaterThan(10);
+    expect(blunder).toBeLessThanOrEqual(25);
+  });
+
+  const best = { classification: 'Best', expectedPointsLoss: 0, side: 'white' } as const;
+  const inaccuracies = {
+    ...best,
+    classification: 'Inaccuracy',
+    expectedPointsLoss: 0.075,
+    cpLoss: 70,
+  } as const;
+  const mistakes = {
+    ...best,
+    classification: 'Mistake',
+    expectedPointsLoss: 0.15,
+    cpLoss: 150,
+  } as const;
+  const blunders = {
+    ...best,
+    classification: 'Blunder',
+    expectedPointsLoss: 0.35,
+    cpLoss: 400,
+  } as const;
+  const hangingMate = {
+    ...best,
+    classification: 'Blunder',
+    expectedPointsLoss: 0.5,
+    cpLoss: 1000,
+    allowedForcedMate: true,
+  } as const;
+
+  it.each([
+    {
+      name: 'near-perfect play',
+      bestCount: 29,
+      errors: [{ ...best, classification: 'Brilliant' }],
+      min: 97,
+      max: 100,
+    },
+    {
+      name: 'clean amateur play',
+      bestCount: 25,
+      errors: [inaccuracies, mistakes, inaccuracies, mistakes, inaccuracies],
+      min: 82,
+      max: 88,
+    },
+    {
+      name: 'a mixed club game',
+      bestCount: 23,
+      errors: [inaccuracies, blunders, mistakes, inaccuracies, blunders, mistakes, inaccuracies],
+      min: 65,
+      max: 74,
+    },
+    {
+      name: 'a realistic blunder-fest',
+      bestCount: 21,
+      errors: [
+        inaccuracies,
+        blunders,
+        mistakes,
+        blunders,
+        inaccuracies,
+        blunders,
+        mistakes,
+        blunders,
+        inaccuracies,
+      ],
+      min: 48,
+      max: 58,
+    },
+    {
+      name: 'four major blunders',
+      bestCount: 26,
+      errors: [blunders, blunders, blunders, blunders],
+      min: 48,
+      max: 63,
+    },
+    {
+      name: 'a short game with one hanging mate',
+      bestCount: 9,
+      errors: [hangingMate],
+      min: 62,
+      max: 72,
+    },
+  ] as const)('scores $name between $min% and $max%', ({ bestCount, errors, min, max }) => {
+    // Spread errors through the game so the benchmark includes the surrounding quiet positions.
+    const moves = Array.from({ length: bestCount }, () => best as AccuracyMove);
+    errors.forEach((error, index) => {
+      moves.splice(Math.floor(((index + 1) * bestCount) / (errors.length + 1)) + index, 0, error);
+    });
+    const accuracy = sideAccuracy(moves, 'white');
+    expect(accuracy).toBeGreaterThanOrEqual(min);
+    expect(accuracy).toBeLessThanOrEqual(max);
   });
 });
 
@@ -171,7 +342,7 @@ describe('Game Review', () => {
     expect(record.opening).toBe('D02 London System');
   });
 
-  it('classifies a Blunder and the unpunished reply as a Miss', async () => {
+  it('classifies and penalizes a hanging mate and the unpunished reply', async () => {
     const sans = ['e4', 'e5', 'Qh5', 'Nc6', 'Bc4', 'Nf6', 'Qf3'];
     const fens = positions(sans);
     const at = (i: number, line: EngineLine): [string, EngineLine[]] => [fens[i] as string, [line]];
@@ -180,12 +351,12 @@ describe('Game Review', () => {
         at(0, fakeLine(1, { cp: 30 }, ['e2e4'])),
         at(1, fakeLine(1, { cp: 30 }, ['e7e5'])),
         at(2, fakeLine(1, { cp: 30 }, ['g1f3'])),
-        at(3, fakeLine(1, { cp: 0 }, ['b8c6'])),
+        at(3, fakeLine(1, { cp: 5 }, ['b8c6'])),
         at(4, fakeLine(1, { cp: 0 }, ['f1c4'])),
         at(5, fakeLine(1, { cp: 0 }, ['g7g6'])),
         // 3...Nf6?? allows Qxf7#.
         at(6, fakeLine(1, { mate: 1 }, ['h5f7'])),
-        at(7, fakeLine(1, { cp: 50 }, ['f3f7'])),
+        at(7, fakeLine(1, { cp: 900 }, ['g7g6'])),
       ]),
     );
 
@@ -196,16 +367,12 @@ describe('Game Review', () => {
       },
     );
 
-    expect(record.moves.map((m) => m.classification)).toEqual([
-      'Book',
-      'Book',
-      'Good',
-      'Best',
-      'Best',
-      'Blunder',
-      'Miss',
-    ]);
+    expect
+      .soft(record.moves.map((m) => m.classification))
+      .toEqual(['Book', 'Book', 'Good', 'Best', 'Best', 'Blunder', 'Miss']);
     expect(record.moves[5]).toMatchObject({ mateIn: 1, bestMoveSan: 'g6' });
+    expect(record.blackAccuracy).toBeGreaterThanOrEqual(19);
+    expect(record.blackAccuracy).toBeLessThanOrEqual(46);
   });
 
   it('spreads plies over a bounded pool, reports progress, and saves the review for reload', async () => {

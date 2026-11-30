@@ -18,6 +18,7 @@ import {
 import { ChessBoard, type NavigationDirection } from '../../components/board';
 import { soundKindFromSan } from '../../components/board/boardLogic';
 import type { BoardOrientation, CheckmateProgress, WorkspaceId } from '../../domain';
+import type { EngineAdapter } from '../../engine';
 import { playChessSound } from '../../lib/sound';
 import { useAppStore } from '../../store/useAppStore';
 import { CheckmateDrillPanel, type CheckmateDrillPosition } from './CheckmateDrillPanel';
@@ -98,6 +99,8 @@ function moveNumber(fenBefore: string): string {
 export interface CheckmatePatternViewProps {
   pattern: CheckmatePattern;
   progress?: CheckmateProgress;
+  /** The workspace's engine for live Drill Mode, or null when none is available. */
+  getEngine: () => EngineAdapter | null;
   onBack: () => void;
   onToggleBookmark: () => void;
   /** Called once the Learn Mode walkthrough reaches the checkmate move. */
@@ -108,6 +111,7 @@ export interface CheckmatePatternViewProps {
 export function CheckmatePatternView({
   pattern,
   progress,
+  getEngine,
   onBack,
   onToggleBookmark,
   onPatternLearned,
@@ -263,6 +267,7 @@ export function CheckmatePatternView({
         <CheckmateDrillPanel
           pattern={pattern}
           drilledExerciseIds={progress?.drilledExerciseIds ?? []}
+          getEngine={getEngine}
           onExerciseCompleted={onExerciseCompleted}
           onPositionChange={setDrillState}
         />

@@ -1,6 +1,6 @@
 ---
 name: ship-feature
-description: Take one Magnum-Chess feature from idea to verdict. Discuss and spec it with the user, plan it, write failing tests first (GPT-6.2 Sol medium), generate the UI/UX mockup (GPT-6.2 Sol medium) and build it (Claude Sonnet 5.5 medium), check edge cases, collect browser/computer-use proof with real Stockfish WASM (GPT-6.2 Sol medium), run a 3-subagent parallel review panel (Claude Opus 5.5 high, Gemini 4 Neon medium, GPT-6.2 Sol high), then give a Ship / Fix first / Blocked verdict. Use when the user runs /ship-feature or asks to build a feature end to end with tests, review and proof.
+description: Take one Magnum-Chess feature end to end from idea and spec through branch, TDD tests (GPT-6.2 Sol medium), UI/UX mockup (GPT-6.2 Sol medium), build (Claude Sonnet 5.5 medium), edge cases, real Stockfish WASM browser proof (GPT-6.2 Sol medium), 3-subagent parallel review panel (Claude Opus 5.5 high, Gemini 4 Neon medium, GPT-6.2 Sol high), verdict, push, and PR. Use when the user runs /ship-feature or asks to ship a feature end to end.
 ---
 
 # Ship a feature
@@ -16,19 +16,20 @@ Run the phases in order. Never skip one. Keep every message to the user short: s
   - **Reviews & checks**:
     - Phase 3 task checks: delegate to **1 checker per code task** — **GPT-6.2 Sol** (`reasoningEffort: medium`); skip per-task checks on pure data, content, or barrel/wiring tasks.
     - Phase 6 review panel: delegate to 3 parallel subagents — **Claude Opus 5.5** (`effort: high`), **Gemini 4 Neon** (`thought_level: medium`), and **GPT-6.2 Sol** (`reasoningEffort: high`).
-- **Never commit, push or open a PR** unless the user asks in that message.
-- **One hard stop** for the user's OK: after the spec and plan (Phase 1). Do not write code before it is approved.
+- **Git pipeline (`feat/<slug>` → commits → push → PR).** Work on a feature branch `feat/<slug>` created from `main` after Phase 1 approval—never commit directly to `main`, and keep `proof/` gitignored/untracked. Push and open a PR against `main` only when Phase 7 reaches a **Ship** verdict (unless the user explicitly asks to hold the push/PR).
+- **One hard stop** for the user's OK: after the spec and plan (Phase 1). Do not branch or write code before it is approved.
 - **Fix loops are capped at 2 rounds** per phase. If it still fails, stop and report it in the verdict as Blocked.
 - **No one reviews their own work.** Reviewers are fresh subagents. They get the spec, the diff and the proof, never the builder's notes or reasoning.
 - **Evidence, not claims.** Every "passes" needs command output or captured browser evidence from this session. Never write "should work".
 - Keep a working folder at `proof/<feature-slug>/` in the project root (gitignored). Put `spec.md`, `plan.md`, `edge-cases.md`, screenshots, video and `verdict.md` there. If the project does not gitignore `proof/`, tell the user once.
 
-## Phase 1 — Discuss and plan
+## Phase 1 — Discuss, spec, and branch
 
-1. Read the code around the feature, `GLOSSARY.md`, and relevant ADRs so questions are informed.
+1. Read the code around the feature, `GLOSSARY.md`, relevant ADRs, and any linked GitHub issues (`docs/agents/issue-tracker.md`) so questions are informed.
 2. Ask the user 1–2 questions at a time: the goal, who uses it, what is out of scope, what "done" looks like. Stop when the answers are clear.
 3. Write `proof/<slug>/spec.md`:
    - Goal (one or two sentences, using `GLOSSARY.md` terms)
+   - Tracking issues (GitHub issue numbers, if any)
    - Acceptance criteria (numbered, each one testable)
    - Out of scope
    - Known edge cases (first draft)
@@ -36,6 +37,9 @@ Run the phases in order. Never skip one. Keep every message to the user short: s
    - Small tasks. For each: files it touches, tests that prove it, which tasks it depends on.
    - Mark tasks that touch no shared files as parallel.
 5. Show the spec and a short version of the plan together. **Stop and wait for the user's OK.**
+6. **Create the feature branch** right after approval, before writing tests or code:
+   - Check `git status`. If unrelated uncommitted changes exist, stop and ask the user how to handle them.
+   - Fetch/fast-forward `main` when a remote is reachable, then create and switch to `feat/<slug>` (`git checkout -b feat/<slug>`). Link any GitHub spec/ticket issues to the thread.
 
 ## Phase 2 — Tests first (TDD)
 
@@ -137,9 +141,17 @@ Then:
    - **Narrow fixes** (1–2 files or regression tests only): re-run only the reviewer(s) who raised the open findings.
    - **Broad or architectural fixes**: re-run all 3 Phase 6 reviewers (**Claude Opus 5.5 `effort: high`**, **Gemini 4 Neon `thought_level: medium`**, and **GPT-6.2 Sol `reasoningEffort: high`**).
 
-## Phase 7 — Verdict
+## Phase 7 — Verdict, push, and PR
 
-Make sure `proof/<slug>/edge-cases.md` lists every edge case from Phases 4–6. Then write `proof/<slug>/verdict.md` and give the user a short message:
+Make sure `proof/<slug>/edge-cases.md` lists every edge case from Phases 4–6, then evaluate the verdict rules and write `proof/<slug>/verdict.md`.
+
+### Git release (only on `Ship`)
+
+1. **Commit cleanly on `feat/<slug>`:** Verify `git status` shows only intended tracked files (`proof/` stays ignored) and create clean conventional commit(s) (e.g., `feat: <summary> (#<issue>)`). Ensure `npm run check` passed on the final tree before committing.
+2. **Push and open the PR:** Load the **`pr`** skill to write the PR body (`Summary`, `Evidence` with key check/E2E results, `Merge Danger`) and include `Closes #<n>` for every completed GitHub issue per `docs/agents/issue-tracker.md`. Push `feat/<slug>` and open the PR against `main` via `pull_request_create` (falling back to `git push -u origin feat/<slug>` + `gh pr create` if PR tools are unavailable). Link the PR to the thread if not auto-linked.
+3. **Skip push/PR on `Fix first` or `Blocked`:** Leave work on `feat/<slug>` and report exactly what blocks shipping.
+
+Give the user a short message:
 
 ```
 ## Verdict: Ship | Fix first | Blocked
@@ -167,7 +179,9 @@ Make sure `proof/<slug>/edge-cases.md` lists every edge case from Phases 4–6. 
 - commands run + trimmed output (pass/fail counts)
 - proof/<slug>/<file> — what it shows
 
-Changes are uncommitted in the working tree.
+**Git & PR**
+- Branch: `feat/<slug>` (commit `<sha>`)
+- PR: <full URL> (or "Not pushed — verdict is Fix first / Blocked")
 ```
 
 Verdict rules:

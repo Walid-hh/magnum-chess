@@ -75,6 +75,43 @@ test('reviews a PGN with Stockfish, opens a Retry Drill and restores the saved r
   await expect(page.getByRole('heading', { name: 'Retry Drill', exact: true })).toBeVisible();
 });
 
+test('scores both sides in the calibrated Game Review range for Scholar’s Mate', async ({
+  page,
+}) => {
+  const errors: string[] = [];
+  await page.route('**/favicon.ico', (route) => route.fulfill({ status: 204 }));
+  page.on('pageerror', (error) => errors.push(error.message));
+  page.on('console', (message) => {
+    if (message.type() === 'error') errors.push(message.text());
+  });
+
+  await page.goto('/#/analysis');
+  await page
+    .getByLabel('Paste a PGN game or a FEN position')
+    .fill('1. e4 e5 2. Qh5 Nc6 3. Bc4 Nf6 4. Qxf7# 1-0');
+  await page.getByRole('button', { name: 'Load' }).click();
+
+  const summary = page.getByRole('region', { name: 'Game Review summary' });
+  const whiteAccuracy = summary.getByLabel('White accuracy');
+  const blackAccuracy = summary.getByLabel('Black accuracy');
+  await expect(whiteAccuracy).toHaveText(/^\d+\.\d%$/, { timeout: 25_000 });
+  await expect(blackAccuracy).toHaveText(/^\d+\.\d%$/);
+  const white = Number.parseFloat(await whiteAccuracy.innerText());
+  const black = Number.parseFloat(await blackAccuracy.innerText());
+  expect.soft(white).toBeGreaterThanOrEqual(84);
+  expect.soft(white).toBeLessThanOrEqual(96);
+  expect.soft(black).toBeGreaterThanOrEqual(19);
+  expect.soft(black).toBeLessThanOrEqual(46);
+  const graph = page.getByRole('group', { name: 'Evaluation graph' });
+  await graph.getByRole('button', { name: /Nf6 \(Blunder,/ }).click();
+  await expect(
+    page
+      .getByRole('region', { name: 'Interactive chess board' })
+      .getByRole('img', { name: 'Blunder' }),
+  ).toBeVisible();
+  expect(errors).toEqual([]);
+});
+
 test('fits Stockfish Move Classification badges, coordinates and Player Bars on desktop and mobile', async ({
   page,
 }) => {

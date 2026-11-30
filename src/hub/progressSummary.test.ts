@@ -102,7 +102,7 @@ describe('Training Hub progress summary', () => {
     const { checkmates } = await loadTrainingHubProgress(storage);
 
     expect(checkmates).toMatchObject({
-      totalPatterns: 18,
+      totalPatterns: 22,
       learnedPatterns: 1,
       drilledPatterns: 1,
       completedDrills: 1 + mastered.drill.length,

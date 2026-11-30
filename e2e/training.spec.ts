@@ -1,4 +1,5 @@
 import { expect, test, type Locator, type Page } from '@playwright/test';
+import { Chess } from 'chess.js';
 import { playMove } from './board';
 
 /** Gathers uncaught page errors and console errors for the lifetime of the page. */
@@ -225,13 +226,13 @@ test('studies and drills a Checkmate Pattern and keeps its progress in the Catal
   const errors = collectErrors(page);
   await page.goto('/#/checkmates');
   const patterns = page.getByRole('article');
-  await expect(patterns).toHaveCount(18);
+  await expect(patterns).toHaveCount(22);
   const category = page.getByRole('group', { name: 'Filter by category' });
   for (const [name, count] of [
     ['Piece Coordination', 5],
     ['King-Attack & Sacrificial', 5],
     ['Opening Traps', 3],
-    ['Back-Rank & Corner', 5],
+    ['Back-Rank & Corner', 4],
   ] as const) {
     await category.getByRole('button', { name }).click();
     await expect(patterns).toHaveCount(count);
@@ -240,7 +241,7 @@ test('studies and drills a Checkmate Pattern and keeps its progress in the Catal
     .getByRole('group', { name: 'Filter by Skill Level' })
     .getByRole('button', { name: 'Beginner' })
     .click();
-  await expect(patterns).toHaveCount(2);
+  await expect(patterns).toHaveCount(1);
 
   const card = page.getByRole('article', { name: 'Back-Rank Mate' });
   await card.getByRole('button', { name: 'Bookmark Back-Rank Mate' }).click();
@@ -289,10 +290,101 @@ test('studies and drills a Checkmate Pattern and keeps its progress in the Catal
 
   await page.getByRole('button', { name: 'Training Hub', exact: true }).click();
   const hub = page.getByRole('region', { name: 'Checkmate Patterns', exact: true });
-  await expect(hub).toContainText('1 / 18 patterns learned');
-  await expect(hub).toContainText('1 / 54 drills completed');
+  await expect(hub).toContainText('1 / 22 patterns learned');
+  await expect(hub).toContainText('1 / 66 drills completed');
   await hub.getByRole('button', { name: 'Open Back-Rank Mate' }).click();
   await expect(page.getByRole('heading', { level: 1, name: 'Back-Rank Mate' })).toBeVisible();
+  expect(errors).toEqual([]);
+});
+
+test('mates a live Endgame Checkmate defender with Stockfish hints and keeps the solved badge', async ({
+  page,
+}) => {
+  test.setTimeout(90_000);
+  const errors = collectErrors(page);
+  await page.addInitScript(() => {
+    const stockfishMoves: string[] = [];
+    Object.assign(window, { stockfishMoves });
+    const NativeWorker = window.Worker;
+    window.Worker = class extends NativeWorker {
+      constructor(url: string | URL, options?: WorkerOptions) {
+        super(url, options);
+        if (!String(url).includes('/stockfish/')) return;
+        this.addEventListener('message', ({ data }) => {
+          const move = typeof data === 'string' && /^bestmove ([a-h][1-8][a-h][1-8])\b/.exec(data);
+          if (move) stockfishMoves.push(move[1]!);
+        });
+      }
+    };
+  });
+  const workerMoves = () =>
+    page.evaluate(() => (window as unknown as { stockfishMoves: string[] }).stockfishMoves);
+  await page.goto('/#/checkmates');
+  const queenCard = page.getByRole('article', { name: 'Queen & King Mate' });
+  async function openLiveExercise() {
+    const category = page.getByRole('button', { name: 'Endgame Checkmates' });
+    await expect(category).toBeVisible();
+    await category.click();
+    await queenCard.getByRole('button', { name: /Open Checkmate Pattern/ }).click();
+    await page.getByRole('button', { name: 'Drill Mode' }).click();
+    await page.getByRole('button', { name: /Exercise 2/i }).click();
+  }
+  await openLiveExercise();
+
+  const board = page.getByRole('region', { name: 'Queen & King Mate Drill Mode board' });
+  const ladder = page.getByRole('region', { name: 'Hint Ladder' });
+  const rungs = ladder.getByRole('listitem');
+  const completion = page.getByRole('region', { name: 'Exercise complete' });
+
+  // Follow the UI's current suggestion so the test tolerates legal Stockfish tie-breaks.
+  let defenderReplies = 0;
+  for (let turn = 0; turn < 25; turn += 1) {
+    const fen = await board.getAttribute('data-fen');
+    if (!fen) throw new Error('Live exercise is missing its board position');
+    const position = new Chess(fen);
+
+    await ladder.getByRole('button', { name: 'Hint', exact: true }).click();
+    if (turn === 0) {
+      await expect(rungs).toHaveCount(1);
+      await expect(rungs.nth(0)).toContainText('Concept');
+    }
+    await ladder.getByRole('button', { name: 'Next hint' }).click();
+    await expect(rungs).toHaveCount(2, { timeout: 15_000 });
+    if (turn === 0) await expect(rungs.nth(1)).toContainText('Piece');
+    await ladder.getByRole('button', { name: 'Next hint' }).click();
+    await expect(rungs).toHaveCount(3);
+    const hint = (await rungs.nth(2).innerText()).match(/\b([KQ][a-h][1-8][+#]?)(?!\w)/);
+    if (!hint) throw new Error('Move hint did not include king or queen SAN');
+    const move = position.move(hint[1]!);
+    await expect(board).toHaveAttribute('data-arrows', new RegExp(move.from + move.to));
+
+    const searchesBeforeMove = (await workerMoves()).length;
+    await playMove(board, move.from, move.to);
+    if (position.isCheckmate()) break;
+
+    // Observe the real worker's UCI result and verify the board used that reply.
+    await expect
+      .poll(async () => (await workerMoves()).length, { timeout: 15_000 })
+      .toBeGreaterThan(searchesBeforeMove);
+    const reply = (await workerMoves())[searchesBeforeMove]!;
+    position.move({ from: reply.slice(0, 2), to: reply.slice(2) });
+    await expect(board).toHaveAttribute('data-fen', position.fen());
+    defenderReplies += 1;
+  }
+
+  expect(defenderReplies).toBeGreaterThan(0);
+  await expect(completion).toBeVisible();
+  await page.reload();
+  await expect(queenCard).toContainText('1 / 3 exercises drilled');
+  await openLiveExercise();
+  await expect(
+    page.getByRole('button', { name: /Exercise 2/i }).getByLabel('Solved', { exact: true }),
+  ).toBeVisible();
+
+  await page.getByRole('button', { name: 'Training Hub', exact: true }).click();
+  await expect(page.getByRole('region', { name: 'Checkmate Patterns', exact: true })).toContainText(
+    '1 / 66 drills completed',
+  );
   expect(errors).toEqual([]);
 });
 

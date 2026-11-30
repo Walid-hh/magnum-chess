@@ -2,12 +2,15 @@ import { Chess } from 'chess.js';
 import type { Side } from '../domain';
 import { arrows, highlights } from '../openings/authoring';
 import { replayCheckmateLine } from './session';
-import type {
-  CheckmateDrillExercise,
-  CheckmateMoveStep,
-  CheckmatePattern,
-  CheckmateThumbnail,
-  CheckmateWalkthrough,
+import {
+  isLiveCheckmateDrillExercise,
+  type CheckmateDrillExercise,
+  type CheckmateMoveStep,
+  type CheckmatePattern,
+  type CheckmateThumbnail,
+  type CheckmateWalkthrough,
+  type LiveCheckmateDrillExercise,
+  type ScriptedCheckmateDrillExercise,
 } from './types';
 
 /** Compact authoring helpers for static Checkmate Pattern content. */
@@ -70,7 +73,81 @@ function canMateNow(fen: string): boolean {
   return new Chess(fen).moves().some((san) => san.endsWith('#'));
 }
 
-function verifyExercise(exercise: CheckmateDrillExercise, label: string): void {
+/** True when `color` has enough material of its own to force checkmate (Q, R, P, B+B, B+N, or 2+N). */
+function hasMatingMaterial(chess: Chess, color: 'w' | 'b'): boolean {
+  let knights = 0;
+  let lightBishops = 0;
+  let darkBishops = 0;
+  const board = chess.board();
+  for (let rank = 0; rank < 8; rank++) {
+    for (let file = 0; file < 8; file++) {
+      const piece = board[rank]?.[file];
+      if (!piece || piece.color !== color || piece.type === 'k') continue;
+      if (piece.type === 'q' || piece.type === 'r' || piece.type === 'p') return true;
+      if (piece.type === 'n') knights++;
+      if (piece.type === 'b') {
+        if ((rank + file) % 2 === 0) lightBishops++;
+        else darkBishops++;
+      }
+    }
+  }
+  const bishops = lightBishops + darkBishops;
+  return (lightBishops > 0 && darkBishops > 0) || (bishops > 0 && knights > 0) || knights >= 2;
+}
+
+/** Where the king and rook must stand for each FEN castling right. */
+const CASTLING_HOMES = {
+  K: { color: 'w', king: 'e1', rook: 'h1' },
+  Q: { color: 'w', king: 'e1', rook: 'a1' },
+  k: { color: 'b', king: 'e8', rook: 'h8' },
+  q: { color: 'b', king: 'e8', rook: 'a8' },
+} as const;
+
+/** Throws when the FEN claims a castling right its pieces cannot have. */
+function verifyCastlingRights(chess: Chess, fen: string, label: string): void {
+  const rights = fen.trim().split(/\s+/)[2] ?? '-';
+  for (const [right, { color, king, rook }] of Object.entries(CASTLING_HOMES)) {
+    if (!rights.includes(right)) continue;
+    const kingPiece = chess.get(king);
+    const rookPiece = chess.get(rook);
+    if (
+      kingPiece?.type !== 'k' ||
+      kingPiece.color !== color ||
+      rookPiece?.type !== 'r' ||
+      rookPiece.color !== color
+    ) {
+      throw new Error(
+        `${label}: castling right "${right}" needs a king on ${king} and a rook on ${rook}`,
+      );
+    }
+  }
+}
+
+/** A live start must be a legal, still undecided position with the mating side on move. */
+function verifyLiveExercise(exercise: LiveCheckmateDrillExercise, label: string): void {
+  const { startFen, side, conceptHint } = exercise;
+  const chess = new Chess(startFen);
+  verifyCastlingRights(chess, startFen, label);
+  if (sideToMove(startFen) !== side) {
+    throw new Error(`${label}: ${side} is not on move`);
+  }
+  const defender = chess.turn() === 'w' ? 'b' : 'w';
+  const [defenderKing] = chess.findPiece({ type: 'k', color: defender });
+  if (!defenderKing || chess.isAttacked(defenderKing, chess.turn())) {
+    throw new Error(`${label}: the side not on move is in check`);
+  }
+  if (chess.isGameOver()) {
+    throw new Error(`${label} starts in a finished position (mate or draw)`);
+  }
+  if (!hasMatingMaterial(chess, chess.turn())) {
+    throw new Error(`${label}: ${side} lacks sufficient mating material`);
+  }
+  if (!conceptHint.trim()) {
+    throw new Error(`${label} needs a concept hint`);
+  }
+}
+
+function verifyScriptedExercise(exercise: ScriptedCheckmateDrillExercise, label: string): void {
   const { solution, startFen, side } = exercise;
   if (solution.length % 2 === 0) {
     throw new Error(`${label} must end on the player's move`);
@@ -84,6 +161,14 @@ function verifyExercise(exercise: CheckmateDrillExercise, label: string): void {
     if (canMateNow(ply === 0 ? startFen : plies[ply - 1]!.fen)) {
       throw new Error(`${label} has a faster checkmate at ply ${ply + 1}`);
     }
+  }
+}
+
+function verifyExercise(exercise: CheckmateDrillExercise, label: string): void {
+  if (isLiveCheckmateDrillExercise(exercise)) {
+    verifyLiveExercise(exercise, label);
+  } else {
+    verifyScriptedExercise(exercise, label);
   }
 }
 

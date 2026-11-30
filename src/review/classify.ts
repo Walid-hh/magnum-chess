@@ -14,9 +14,12 @@ export const EXPECTED_POINTS_THRESHOLDS = {
   mistake: 0.2,
 } as const;
 
+/** Missing a forced mate and keeping fewer expected points than this (about +3.00) is a Blunder. */
+const MISSED_MATE_MIN_EXPECTED_POINTS = 0.75;
+
 /** A Brilliant sacrifice must leave the mover at least this close to equal (expected points). */
 export const BRILLIANT_MIN_EXPECTED_POINTS = 0.45;
-/** A Miss must still leave the mover at least this many expected points; below it the move is a plain error. */
+/** A Miss must still leave the mover at least this many expected points; below it the move keeps its band. */
 export const MISS_MIN_EXPECTED_POINTS = 0.35;
 /** Net material (pawns) the opponent must be able to win for a move to count as a sacrifice. */
 export const SACRIFICE_MIN_MATERIAL = 2;
@@ -59,8 +62,13 @@ export interface ClassifiedPly {
   expectedAfter: number;
   /** `expectedBefore - expectedAfter`, never negative. */
   expectedPointsLoss: number;
-  /** Centipawn loss from the mover's perspective (mate scores count as ±1000). */
+  /**
+   * Centipawn loss from the mover's perspective (mate scores count as ±1000). Zero when the mover
+   * has a forced mate after the move, or was already being mated before it.
+   */
   cpLoss: number;
+  /** The move handed the opponent a forced mate they did not have before it. */
+  allowedForcedMate: boolean;
 }
 
 /** Mover's expected points (0–1) for a White-perspective score in a position with `sideToMove`. */
@@ -78,6 +86,16 @@ export function scoreToCp(score: EngineScore, sideToMove: SideToMove): number {
   if (score.type === 'cp') return score.value;
   if (score.value === 0) return sideToMove === 'w' ? -1000 : 1000;
   return score.value > 0 ? 1000 : -1000;
+}
+
+/** Who a forced mate favours, from the mover's side; `null` for a non-mating score. */
+function mateOutlook(
+  score: EngineScore,
+  sideToMove: SideToMove,
+  mover: SideToMove,
+): 'for' | 'against' | null {
+  if (score.type !== 'mate') return null;
+  return expectedPoints(score, sideToMove, mover) === 1 ? 'for' : 'against';
 }
 
 /** Move Classification band for an expected-points loss (no Book/Brilliant/Miss context). */
@@ -174,8 +192,14 @@ function isSacrifice(fenBefore: string, uci: string, fenAfter: string): boolean 
  *   least two pawns' worth net, more than it could already win before the move — while the mover stays at least roughly equal. Recaptures on the
  *   square the opponent just captured on are never Brilliant.
  * - `Miss`: after the opponent's Mistake or Blunder, the mover loses more than an Inaccuracy's
- *   worth of expected points (gives back the swing) without dropping into a losing position.
+ *   worth of expected points (gives back the swing) without dropping into a losing position; if the
+ *   mover does drop below `MISS_MIN_EXPECTED_POINTS`, it keeps its expected-points band.
  * - Otherwise the expected-points loss band: `Best`, `Good`, `Inaccuracy`, `Mistake`, `Blunder`.
+ *
+ * Mate transitions override those bands (unless the engine's own move was played):
+ * - Allowing the opponent a forced mate is always a `Blunder`.
+ * - Losing the mover's forced mate for a non-mating score is a `Blunder` below
+ *   `MISSED_MATE_MIN_EXPECTED_POINTS`, otherwise a `Miss` after an opponent error, else a `Mistake`.
  */
 export function classifyMove(ply: PlyInput, context: ClassifyContext): ClassifiedPly {
   const mover = sideToMoveFromFen(ply.fenBefore);
@@ -188,20 +212,43 @@ export function classifyMove(ply: PlyInput, context: ClassifyContext): Classifie
     : expectedPoints(ply.scoreAfter, sideAfter, mover);
   const expectedPointsLoss = Math.max(0, expectedBefore - expectedAfter);
 
+  const mateBefore = mateOutlook(ply.bestScore, mover, mover);
+  const mateAfter = mateOutlook(ply.scoreAfter, sideAfter, mover);
+  // Mate scores are clamped to ±1000, so a larger centipawn score on the other side of a mate
+  // would read as a loss. A mover who is mating, or was already being mated, has lost nothing.
+  const noCpLoss = playedBest || mateAfter === 'for' || mateBefore === 'against';
   const sign = mover === 'w' ? 1 : -1;
-  const cpLoss = playedBest
+  const cpLoss = noCpLoss
     ? 0
-    : Math.max(0, sign * (scoreToCp(ply.bestScore, mover) - scoreToCp(ply.scoreAfter, sideAfter)));
+    : Math.round(
+        Math.max(
+          0,
+          sign * (scoreToCp(ply.bestScore, mover) - scoreToCp(ply.scoreAfter, sideAfter)),
+        ),
+      );
+  const allowedForcedMate =
+    !context.isBook && !playedBest && mateAfter === 'against' && mateBefore !== 'against';
 
   const result = (classification: MoveClassification): ClassifiedPly => ({
     classification,
     expectedBefore,
     expectedAfter,
     expectedPointsLoss,
-    cpLoss: Math.round(cpLoss),
+    cpLoss,
+    allowedForcedMate,
   });
 
   if (context.isBook) return result('Book');
+  if (allowedForcedMate) return result('Blunder');
+
+  const opponentErred =
+    context.previous?.classification === 'Mistake' ||
+    context.previous?.classification === 'Blunder';
+
+  if (!playedBest && mateBefore === 'for' && mateAfter !== 'for') {
+    if (expectedAfter < MISSED_MATE_MIN_EXPECTED_POINTS) return result('Blunder');
+    return result(opponentErred ? 'Miss' : 'Mistake');
+  }
 
   const band = classifyByExpectedPointsLoss(expectedPointsLoss);
 
@@ -214,43 +261,87 @@ export function classifyMove(ply: PlyInput, context: ClassifyContext): Classifie
     return result('Brilliant');
   }
 
-  const opponentErred =
-    context.previous?.classification === 'Mistake' ||
-    context.previous?.classification === 'Blunder';
-  if (
+  const isMiss =
     opponentErred &&
     expectedPointsLoss > EXPECTED_POINTS_THRESHOLDS.inaccuracy &&
-    expectedAfter >= MISS_MIN_EXPECTED_POINTS
-  ) {
-    return result('Miss');
-  }
-
-  return result(band);
+    expectedAfter >= MISS_MIN_EXPECTED_POINTS;
+  return result(isMiss ? 'Miss' : band);
 }
 
-/** Lichess-style per-move accuracy (0–100) from the mover's win-percentage drop. */
-export function moveAccuracy(expectedPointsLoss: number): number {
-  const winDrop = Math.max(0, expectedPointsLoss) * 100;
-  const raw = 103.1668 * Math.exp(-0.04354 * winDrop) - 3.1669;
-  return Math.min(100, Math.max(0, raw));
+/** Exponential decay of move accuracy per win-percentage point lost beyond the Best band. */
+const ACCURACY_DECAY = 0.072;
+/** Largest weight a move can carry in the weighted mean; quiet moves weigh 1. */
+const MAX_VOLATILITY_WEIGHT = 2.2;
+/** Win-percentage points of swing that add 1 to a move's weight. */
+const SWING_PER_WEIGHT_POINT = 15;
+/** Lowest value a move contributes to the harmonic mean, so one zero cannot erase a game. */
+const HARMONIC_MEAN_FLOOR = 10;
+
+export interface MoveAccuracyOptions {
+  /** Accepted so a classified ply can be passed as is; does not affect move accuracy. */
+  classification?: MoveClassification;
+  /** Accepted so a classified ply can be passed as is; does not affect move accuracy. */
+  cpLoss?: number;
+  allowedForcedMate?: boolean;
 }
 
-export interface AccuracyMove {
+/**
+ * Per-move accuracy (0–100). Losses within the Best band are free; beyond it accuracy decays
+ * smoothly with the expected points lost. Allowing a forced mate scores zero.
+ */
+export function moveAccuracy(
+  expectedPointsLoss: number,
+  options: MoveAccuracyOptions = {},
+): number {
+  if (options.allowedForcedMate) return 0;
+  const penalized = Math.max(
+    0,
+    Math.max(0, expectedPointsLoss) * 100 - EXPECTED_POINTS_THRESHOLDS.best * 100,
+  );
+  return Math.min(100, Math.max(0, 100 * Math.exp(-ACCURACY_DECAY * penalized)));
+}
+
+export interface AccuracyMove extends MoveAccuracyOptions {
   classification: MoveClassification;
   expectedPointsLoss: number;
   side: Side;
+  expectedBefore?: number;
+  expectedAfter?: number;
 }
 
-/** Mean move accuracy for a side, rounded to one decimal; Book moves count as 100. Undefined without moves. */
+/** How much a move counts in the weighted mean: sharper swings count for moderately more. */
+function volatilityWeight(move: AccuracyMove): number {
+  const evalSwing =
+    move.expectedBefore !== undefined && move.expectedAfter !== undefined
+      ? Math.abs(move.expectedAfter - move.expectedBefore)
+      : 0;
+  const swing = Math.max(evalSwing, Math.max(0, move.expectedPointsLoss)) * 100;
+  return Math.min(MAX_VOLATILITY_WEIGHT, Math.max(1, 1 + swing / SWING_PER_WEIGHT_POINT));
+}
+
+/**
+ * A side's accuracy, rounded to one decimal: the average of a volatility-weighted mean and a
+ * harmonic mean of its move accuracies, so errors are not drowned out by quiet moves. Book moves
+ * are excluded; a side with only Book moves scores 100. Undefined without moves.
+ */
 export function sideAccuracy(moves: readonly AccuracyMove[], side: Side): number | undefined {
   const own = moves.filter((move) => move.side === side);
   if (own.length === 0) return undefined;
-  const total = own.reduce(
-    (sum, move) =>
-      sum + (move.classification === 'Book' ? 100 : moveAccuracy(move.expectedPointsLoss)),
-    0,
-  );
-  return Math.round((total / own.length) * 10) / 10;
+  const scored = own.filter((move) => move.classification !== 'Book');
+  if (scored.length === 0) return 100;
+
+  let weightedSum = 0;
+  let totalWeight = 0;
+  let reciprocalSum = 0;
+  for (const move of scored) {
+    const accuracy = moveAccuracy(move.expectedPointsLoss, move);
+    const weight = volatilityWeight(move);
+    weightedSum += accuracy * weight;
+    totalWeight += weight;
+    reciprocalSum += 1 / Math.max(HARMONIC_MEAN_FLOOR, accuracy);
+  }
+  const blended = (weightedSum / totalWeight + scored.length / reciprocalSum) / 2;
+  return Math.round(blended * 10) / 10;
 }
 
 export type ClassificationCounts = Record<MoveClassification, number>;

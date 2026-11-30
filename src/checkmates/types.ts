@@ -7,6 +7,7 @@ export const CHECKMATE_CATEGORIES = [
   'piece-coordination',
   'king-attack-and-sacrificial',
   'opening-traps',
+  'endgame-checkmates',
 ] as const;
 
 export type CheckmateCategory = (typeof CHECKMATE_CATEGORIES)[number];
@@ -16,6 +17,7 @@ export const CHECKMATE_CATEGORY_LABELS: Record<CheckmateCategory, string> = {
   'piece-coordination': 'Piece Coordination',
   'king-attack-and-sacrificial': 'King-Attack & Sacrificial',
   'opening-traps': 'Opening Traps',
+  'endgame-checkmates': 'Endgame Checkmates',
 };
 
 /** One annotated move of a Checkmate Pattern's Learn Mode walkthrough. */
@@ -68,8 +70,9 @@ export interface CheckmateModelGame {
   moves: ModelGameMove[];
 }
 
-/** One playable Drill Mode position. */
-export interface CheckmateDrillExercise {
+/** A Drill Mode position with one authored mating line. */
+export interface ScriptedCheckmateDrillExercise {
+  mode?: 'scripted';
   id: string;
   title: string;
   startFen: string;
@@ -79,6 +82,28 @@ export interface CheckmateDrillExercise {
   solution: string[];
   /** Hint Ladder cues for the first move of the solution. */
   hints: { concept: string; piece: string; move: string };
+}
+
+/** A free-play endgame position: any legal path to checkmate against a live defender. */
+export interface LiveCheckmateDrillExercise {
+  mode: 'live';
+  id: string;
+  title: string;
+  instructions?: string;
+  startFen: string;
+  /** The mating side, which is on move in `startFen`. */
+  side: Side;
+  /** Hint Ladder Concept; the Piece and Move tiers come from the engine. */
+  conceptHint: string;
+}
+
+/** One playable Drill Mode position. */
+export type CheckmateDrillExercise = ScriptedCheckmateDrillExercise | LiveCheckmateDrillExercise;
+
+export function isLiveCheckmateDrillExercise(
+  exercise: CheckmateDrillExercise,
+): exercise is LiveCheckmateDrillExercise {
+  return exercise.mode === 'live';
 }
 
 /** A named, recurring checkmate geometry and mechanism. */

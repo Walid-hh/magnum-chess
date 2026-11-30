@@ -75,7 +75,7 @@ const ladderWalkthrough: CheckmateWalkthrough = {
 const ladderMate = defineCheckmatePattern({
   id: 'ladder-mate',
   name: 'Ladder Mate',
-  category: 'back-rank-and-corner',
+  category: 'endgame-checkmates',
   skillLevel: 'Beginner',
   tagline: 'Two heavy pieces take turns cutting off ranks until the king runs out of board.',
   matingPieces: ['Rook', 'Queen'],

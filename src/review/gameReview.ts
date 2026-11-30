@@ -12,7 +12,6 @@ import {
   type EvaluatedMove,
   type GameReviewRecord,
   type GameSource,
-  type MoveClassification,
 } from '../domain';
 import {
   createAbortError,
@@ -21,7 +20,13 @@ import {
   type EngineScore,
 } from '../engine';
 import type { StorageRepository } from '../storage';
-import { classifyMove, sideAccuracy, sideOfPly, type PreviousPly } from './classify';
+import {
+  classifyMove,
+  sideAccuracy,
+  sideOfPly,
+  type AccuracyMove,
+  type PreviousPly,
+} from './classify';
 import { identifyOpening, isBookPosition } from './ecoBook';
 
 /** Search depth per position: fast full-game review (spec: depth 14–16). */
@@ -165,11 +170,7 @@ export async function runGameReview(
   }
 
   const moves: EvaluatedMove[] = [];
-  const accuracyInputs: {
-    classification: MoveClassification;
-    expectedPointsLoss: number;
-    side: 'white' | 'black';
-  }[] = [];
+  const accuracyInputs: AccuracyMove[] = [];
   let inBook = true;
   let previous: PreviousPly | undefined;
 
@@ -208,11 +209,7 @@ export async function runGameReview(
       ...(bestSan ? { bestMoveSan: bestSan } : {}),
       cpLoss: classified.cpLoss,
     });
-    accuracyInputs.push({
-      classification: classified.classification,
-      expectedPointsLoss: classified.expectedPointsLoss,
-      side: sideOfPly(node.ply),
-    });
+    accuracyInputs.push({ ...classified, side: sideOfPly(node.ply) });
     previous = { fenBefore, uci: move.uci, classification: classified.classification };
   });
 
