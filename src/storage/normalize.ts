@@ -4,6 +4,7 @@ import {
   type GameReviewRecord,
   type OpeningProgress,
   DEFAULT_USER_PREFERENCES,
+  isTrustedChesscomAvatarUrl,
   type PuzzleAttemptOutcome,
   type PuzzleStats,
   type UserPreferences,
@@ -187,8 +188,14 @@ export function normalizeGameReviewRecord(raw: unknown): GameReviewRecord | null
     return null;
   }
   const timestamp = typeof input.updatedAt === 'string' ? input.updatedAt : '';
+  // Keep player fields out of the spread so invalid values are omitted rather than carried through.
+  const { whitePlayer, blackPlayer, whiteAvatarUrl, blackAvatarUrl, ...stored } = input;
   return {
-    ...input,
+    ...stored,
+    ...(typeof whitePlayer === 'string' ? { whitePlayer } : {}),
+    ...(typeof blackPlayer === 'string' ? { blackPlayer } : {}),
+    ...(isTrustedChesscomAvatarUrl(whiteAvatarUrl) ? { whiteAvatarUrl } : {}),
+    ...(isTrustedChesscomAvatarUrl(blackAvatarUrl) ? { blackAvatarUrl } : {}),
     id: input.id,
     title: typeof input.title === 'string' ? input.title : 'Untitled game',
     pgn: typeof input.pgn === 'string' ? input.pgn : '',

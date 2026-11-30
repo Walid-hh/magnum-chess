@@ -1,8 +1,9 @@
 import { render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { Chessground } from 'chessground';
+import type { Key } from 'chessground/types';
 import { describe, expect, it, vi } from 'vitest';
-import { STARTING_FEN } from '../../domain';
+import { STARTING_FEN, type MoveClassification } from '../../domain';
 import { playChessSound } from '../../lib/sound';
 import { ChessBoard } from './ChessBoard';
 import { PromotionPicker } from './PromotionPicker';
@@ -247,6 +248,71 @@ describe('ChessBoard ergonomics', () => {
     await user.click(previous);
     await user.click(start);
     expect(onNavigate.mock.calls).toEqual([['next'], ['end'], ['prev'], ['start']]);
+  });
+});
+
+describe('on-board Move Classification badge', () => {
+  const destination: Key = 'c4';
+  const positionAfterC4 = 'rnbqkbnr/pppppppp/8/8/2P5/8/PP1PPPPP/RNBQKBNR b KQkq - 0 1';
+  const badgeProps = (classification: MoveClassification) => ({
+    classificationBadge: { square: destination, classification },
+  });
+
+  it.each([
+    ['Book', 'Bk'],
+    ['Brilliant', '!!'],
+    ['Best', '★'],
+    ['Good', '✓'],
+    ['Inaccuracy', '?!'],
+    ['Mistake', '?'],
+    ['Miss', '✕'],
+    ['Blunder', '??'],
+  ] as const)(
+    'renders the %s Move Classification badge as %s on the destination square',
+    (classification, glyph) => {
+      const { container } = render(
+        <ChessBoard fen={positionAfterC4} {...badgeProps(classification)} />,
+      );
+
+      const badges = container.querySelectorAll('[data-classification]');
+      expect(badges).toHaveLength(1);
+      expect(badges[0]).toHaveAttribute('data-classification', classification);
+      expect(badges[0]).toHaveAttribute('aria-label', classification);
+      expect(badges[0]).toHaveAttribute('data-square', 'c4');
+      expect(badges[0]?.textContent).toBe(glyph);
+    },
+  );
+
+  it('moves the Move Classification badge to the flipped destination square', () => {
+    const props = badgeProps('Best');
+    const { container, rerender } = render(
+      <ChessBoard fen={positionAfterC4} orientation="white" {...props} />,
+    );
+
+    const badge = container.querySelector('[data-classification]');
+    expect(badge, 'Expected the Move Classification badge before flipping').not.toBeNull();
+    expect(badge).toHaveStyle({
+      gridRow: '5',
+      gridColumn: '3',
+    });
+
+    rerender(<ChessBoard fen={positionAfterC4} orientation="black" {...props} />);
+
+    const flippedBadge = container.querySelector('[data-classification]');
+    expect(flippedBadge).toHaveAttribute('data-square', 'c4');
+    expect(flippedBadge).toHaveStyle({
+      gridRow: '4',
+      gridColumn: '6',
+    });
+  });
+
+  it('shows no Move Classification badge when the badge prop is omitted or null', () => {
+    const { container, rerender } = render(<ChessBoard fen={positionAfterC4} />);
+    expect(container.querySelector('[data-classification]')).not.toBeInTheDocument();
+
+    const props = { classificationBadge: null };
+    rerender(<ChessBoard fen={positionAfterC4} {...props} />);
+    expect(container.querySelector('[data-classification]')).not.toBeInTheDocument();
   });
 });
 

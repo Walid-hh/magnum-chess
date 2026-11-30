@@ -1,16 +1,5 @@
+import { MOVE_CLASSIFICATION_SYMBOLS } from '../../components/board';
 import type { MoveClassification } from '../../domain';
-
-/** Short glyph shown inside a Move Classification badge. */
-const CLASSIFICATION_SYMBOLS: Record<MoveClassification, string> = {
-  Book: 'Bk',
-  Brilliant: '!!',
-  Best: '★',
-  Good: '✓',
-  Inaccuracy: '?!',
-  Mistake: '?',
-  Miss: '✕',
-  Blunder: '??',
-};
 
 export interface ClassificationBadgeProps {
   classification: MoveClassification;
@@ -31,7 +20,7 @@ export function ClassificationBadge({
       title={classification}
     >
       <span aria-hidden="true" className="classification-badge-symbol">
-        {CLASSIFICATION_SYMBOLS[classification]}
+        {MOVE_CLASSIFICATION_SYMBOLS[classification]}
       </span>
       {showLabel && (
         <span aria-hidden="true" className="classification-badge-label">

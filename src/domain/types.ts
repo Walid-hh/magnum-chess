@@ -89,6 +89,9 @@ export interface GameReviewRecord {
   updatedAt: string;
   whitePlayer?: string;
   blackPlayer?: string;
+  /** Public Chess.com avatar; only trusted HTTPS Chess.com URLs survive storage reads. */
+  whiteAvatarUrl?: string;
+  blackAvatarUrl?: string;
   result?: string;
   source?: GameSource;
   /** ECO code and name of the deepest opening-book position reached, e.g. `C50 Italian Game`. */

@@ -36,6 +36,15 @@ export interface GameImportAdapter {
     limit?: number,
     options?: FetchRecentGamesOptions,
   ): Promise<ImportedGame[]>;
+  /**
+   * A player's public avatar URL (Chess.com only). Never rejects: resolves to `undefined` on any
+   * failure, including abort and timeout.
+   */
+  fetchPlayerAvatar?(
+    platform: ImportPlatform,
+    username: string,
+    options?: FetchRecentGamesOptions,
+  ): Promise<string | undefined>;
 }
 
 export interface FetchRecentGamesOptions {

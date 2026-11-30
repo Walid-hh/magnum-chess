@@ -1,6 +1,6 @@
 import { Chess, type Square } from 'chess.js';
 import type { Key } from 'chessground/types';
-import type { BoardOrientation, PromotionPiece, Side } from '../../domain';
+import type { BoardOrientation, MoveClassification, PromotionPiece, Side } from '../../domain';
 import { soundKindFromMoveFlags, type ChessSoundKind } from '../../lib/sound';
 
 export interface BoardMoveEvent {
@@ -143,6 +143,36 @@ export function getDisplaySquares(orientation: BoardOrientation): DisplaySquare[
     }
   }
   return orientation === 'white' ? squares : squares.reverse();
+}
+
+/** Short glyph shown inside a Move Classification badge. */
+export const MOVE_CLASSIFICATION_SYMBOLS: Record<MoveClassification, string> = {
+  Book: 'Bk',
+  Brilliant: '!!',
+  Best: '★',
+  Good: '✓',
+  Inaccuracy: '?!',
+  Mistake: '?',
+  Miss: '✕',
+  Blunder: '??',
+};
+
+/** A Move Classification pinned to a board square, normally the played move's destination. */
+export interface BoardClassificationBadge {
+  square: Key;
+  classification: MoveClassification;
+}
+
+/** 1-based cell of a square in an 8×8 CSS grid laid over the board in the given orientation. */
+export function squareToGridPosition(
+  square: Key,
+  orientation: BoardOrientation,
+): { gridRow: number; gridColumn: number } {
+  const file = 'abcdefgh'.indexOf(square.charAt(0));
+  const rank = Number(square.charAt(1));
+  return orientation === 'white'
+    ? { gridRow: 9 - rank, gridColumn: file + 1 }
+    : { gridRow: rank, gridColumn: 8 - file };
 }
 
 export function keyToNavigationDirection(key: string): NavigationDirection | null {

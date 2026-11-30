@@ -4,6 +4,7 @@ import {
   playChessSound,
   resetChessAudioForTests,
   soundKindFromMoveFlags,
+  type ChessSoundKind,
 } from './sound';
 
 class FakeAudioContext {
@@ -90,7 +91,16 @@ describe('chess sound playback', () => {
 
   it('starts a distinct pre-rendered PCM cue for every chess sound kind', () => {
     const waveforms = new Set<string>();
-    const kinds = ['move', 'capture', 'castle', 'check', 'checkmate', 'promote', 'error'] as const;
+    const kinds: ChessSoundKind[] = [
+      'move',
+      'capture',
+      'castle',
+      'check',
+      'checkmate',
+      'promote',
+      'error',
+      'brilliant',
+    ];
 
     for (const kind of kinds) {
       const startsBefore = ctx.startedBuffers.length;
@@ -181,10 +191,10 @@ describe('chess sound playback', () => {
     },
   );
 
-  it('plays a local WAV cue when AudioContext is unavailable', () => {
+  it('plays a local Brilliant WAV cue when AudioContext is unavailable', () => {
     vi.stubGlobal('AudioContext', undefined);
 
-    playChessSound('move', true);
+    playChessSound('brilliant', true);
 
     expectWavPlayback();
   });
@@ -206,14 +216,17 @@ describe('chess sound playback', () => {
     },
   );
 
-  it.each([true, false])('stays silent when muted with AudioContext available=%s', (available) => {
-    if (!available) vi.stubGlobal('AudioContext', undefined);
+  it.each([true, false])(
+    'keeps Brilliant silent when muted with AudioContext available=%s',
+    (available) => {
+      if (!available) vi.stubGlobal('AudioContext', undefined);
 
-    playChessSound('move', false);
+      playChessSound('brilliant', false);
 
-    expect(ctx.startedBuffers).toHaveLength(0);
-    expect(HTMLMediaElement.prototype.play).not.toHaveBeenCalled();
-  });
+      expect(ctx.startedBuffers).toHaveLength(0);
+      expect(HTMLMediaElement.prototype.play).not.toHaveBeenCalled();
+    },
+  );
 });
 
 it.each([

@@ -1,19 +1,51 @@
-/* Analysis workspace: Evaluation Bar, engine lines, move tree, loader */
+/* Analysis workspace: board stage, Player Bars, Evaluation Bar, engine lines, move tree, loader */
 
+/* One grid for the whole stage, top to bottom: Player Bar, [Evaluation Bar | board],
+   Player Bar, board controls, Evaluation Graph. */
 .analysis-board-row {
-  container-type: inline-size;
   display: grid;
   grid-template-columns: 26px minmax(0, 1fr);
   gap: 10px;
   align-items: start;
   width: 100%;
+  min-width: 0;
   max-width: 600px;
+}
+
+.analysis-board-row > .player-bar {
+  grid-column: 1 / -1;
+}
+
+.analysis-board-row > .player-bar[data-position='top'] {
+  grid-row: 1;
+}
+
+.analysis-board-row > .player-bar[data-position='bottom'] {
+  grid-row: 3;
+}
+
+/* Lets the board stage and its controls take their own rows of the stage grid. */
+.analysis-board-row .chess-board-shell {
+  display: contents;
+}
+
+.analysis-board-row .chess-board-stage {
+  grid-row: 2;
+  grid-column: 2;
+}
+
+.analysis-board-row .board-toolbar {
+  grid-row: 4;
+  grid-column: 1 / -1;
 }
 
 .eval-bar {
   position: relative;
-  /* Match the square board stage: row width minus bar and gap, capped like .chess-board-shell. */
-  height: min(560px, calc(100cqw - 36px));
+  /* Sharing the board's row keeps both edges flush with the 8×8 stage at every width. */
+  grid-row: 2;
+  grid-column: 1;
+  align-self: stretch;
+  height: auto;
   border-radius: 6px;
   overflow: hidden;
   background: #34302a;
@@ -253,18 +285,7 @@
   border-color: var(--bad);
 }
 
-/* Game Review: Move Classification badges, summary, evaluation graph */
-
-:root {
-  --cls-book: #b08d62;
-  --cls-brilliant: #36b5c4;
-  --cls-best: #7fba5a;
-  --cls-good: #93a87e;
-  --cls-inaccuracy: #e2bf45;
-  --cls-mistake: #e68a3c;
-  --cls-miss: #d86f8c;
-  --cls-blunder: #dc4f3c;
-}
+/* Game Review: Move Classification badges (palette in board.css), summary, evaluation graph */
 
 .classification-badge {
   display: inline-flex;
@@ -292,31 +313,6 @@
 .classification-badge-label {
   color: var(--ink);
   font-weight: 600;
-}
-
-[data-classification='Book'] {
-  --cls-color: var(--cls-book);
-}
-[data-classification='Brilliant'] {
-  --cls-color: var(--cls-brilliant);
-}
-[data-classification='Best'] {
-  --cls-color: var(--cls-best);
-}
-[data-classification='Good'] {
-  --cls-color: var(--cls-good);
-}
-[data-classification='Inaccuracy'] {
-  --cls-color: var(--cls-inaccuracy);
-}
-[data-classification='Mistake'] {
-  --cls-color: var(--cls-mistake);
-}
-[data-classification='Miss'] {
-  --cls-color: var(--cls-miss);
-}
-[data-classification='Blunder'] {
-  --cls-color: var(--cls-blunder);
 }
 
 .move-tree-item .classification-badge {
@@ -438,6 +434,7 @@
 }
 
 .analysis-graph-row {
+  grid-row: 5;
   grid-column: 1 / -1;
 }
 
@@ -493,4 +490,176 @@
 .eval-graph-hit:focus-visible {
   fill: rgb(230 189 123 / 0.18);
   outline: none;
+}
+
+/* Player Bars: avatar beside a name line and a captured-material line. The fixed height keeps the
+   board still as names, avatars and captures change. */
+.player-bar {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+  height: 58px;
+  padding: 7px 10px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--panel);
+}
+
+.player-bar-avatar {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  overflow: hidden;
+  border-radius: 8px;
+  background: var(--raised);
+}
+
+.player-bar-avatar-img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.player-bar-king {
+  width: 27px;
+  height: 27px;
+}
+
+.player-bar-monogram {
+  display: grid;
+  place-items: center;
+  width: 100%;
+  height: 100%;
+  /* Monogram backgrounds are dark in both themes. */
+  color: #f4ede0;
+  font-size: 12px;
+  font-weight: 800;
+}
+
+.player-bar-meta {
+  display: grid;
+  flex: 1;
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: 20px 18px;
+  min-width: 0;
+}
+
+.player-bar-identity {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.player-bar-title {
+  flex: none;
+  max-width: 72px;
+  overflow: hidden;
+  padding: 0 4px;
+  border: 1px solid var(--line);
+  border-radius: 5px;
+  background: var(--raised);
+  color: var(--gold);
+  font-size: 10px;
+  font-weight: 800;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.player-bar-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-weight: 700;
+}
+
+.player-bar-rating {
+  flex: none;
+  max-width: 96px;
+  overflow: hidden;
+  color: var(--muted);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.player-bar-material {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  overflow: hidden;
+  line-height: 1;
+}
+
+.player-bar-captured {
+  display: flex;
+  gap: 4px;
+  min-width: 0;
+  overflow: hidden;
+  /* Room for the glyph outlines inside the clipped box. */
+  padding: 1px 2px;
+  font-family: 'Segoe UI Symbol', 'Noto Sans Symbols 2', 'DejaVu Sans', sans-serif;
+  font-size: 15px;
+  line-height: 1;
+  white-space: nowrap;
+}
+
+/* The outline keeps either piece colour readable on both the dark and the light panel. */
+.player-bar-captured[data-piece-color='white'] {
+  color: #fff4e1;
+  text-shadow:
+    0 0 1px #17140f,
+    0 0 1px #17140f,
+    0 0 2px #17140f;
+}
+
+.player-bar-captured[data-piece-color='black'] {
+  color: #17140f;
+  text-shadow:
+    0 0 1px #f4ede0,
+    0 0 1px #f4ede0,
+    0 0 2px #f4ede0;
+}
+
+.player-bar-captured-group {
+  /* Overlap identical pieces; the trailing padding restores the last glyph's width. */
+  padding-right: 0.15em;
+  letter-spacing: -0.15em;
+}
+
+.player-bar-advantage {
+  flex: none;
+  color: var(--gold);
+  font-size: 12px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+@media (max-width: 570px) {
+  .analysis-board-row {
+    column-gap: 6px;
+  }
+
+  .player-bar {
+    gap: 8px;
+    height: 54px;
+    padding: 6px 8px;
+  }
+
+  .player-bar-avatar {
+    width: 32px;
+    height: 32px;
+  }
+
+  .player-bar-king {
+    width: 24px;
+    height: 24px;
+  }
 }

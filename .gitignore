@@ -4,6 +4,7 @@ proof/
 # Dependencies & build output
 node_modules/
 dist/
+.vite/
 *.tsbuildinfo
 
 # Test & Playwright artifacts
