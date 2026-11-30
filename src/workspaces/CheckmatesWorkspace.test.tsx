@@ -205,7 +205,8 @@ describe('Checkmate Patterns workspace', () => {
     expect((await storage.getCheckmateProgress(BACK_RANK))?.drilledExerciseIds ?? []).toEqual([]);
 
     await user.click(screen.getByRole('button', { name: /hint/i }));
-    expect(screen.getByText(/\bconcept\b/i)).toBeVisible();
+    const ladder = within(screen.getByRole('region', { name: 'Hint Ladder' }));
+    expect(within(ladder.getByRole('listitem')).getByText('Concept')).toBeVisible();
     expect(activeBoard().state.drawable.autoShapes).toEqual([]);
     await user.click(screen.getByRole('button', { name: /hint/i }));
     expect(
@@ -238,6 +239,29 @@ describe('Checkmate Patterns workspace', () => {
     await user.click(screen.getByRole('button', { name: 'Exercise 2' }));
     return workspace;
   }
+
+  it('marks the current Hint Ladder step and clears it when switching exercises', async () => {
+    const user = userEvent.setup();
+    render(<CheckmatesWorkspace />);
+    await openPattern(user, 'Back-Rank Mate');
+    await user.click(screen.getByRole('button', { name: 'Drill Mode' }));
+
+    const ladder = within(screen.getByRole('region', { name: 'Hint Ladder' }));
+    const steps = () => ladder.getByRole('group', { name: 'Hint steps' });
+    const currentSteps = () => Array.from(steps().querySelectorAll('[aria-current="step"]'));
+
+    for (const [button, step] of [
+      ['Hint', '1 Concept'],
+      ['Next hint', '2 Piece'],
+      ['Next hint', '3 Move'],
+    ] as const) {
+      await user.click(ladder.getByRole('button', { name: button }));
+      expect(currentSteps()).toEqual([within(steps()).getByText(step)]);
+    }
+
+    await user.click(screen.getByRole('button', { name: 'Exercise 2' }));
+    expect(currentSteps()).toHaveLength(0);
+  });
 
   it('plays the opponent reply cue after an immediate follow-up mating move', async () => {
     await openDeflectionDrill();

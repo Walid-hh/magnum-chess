@@ -51,10 +51,12 @@
   position: relative;
   width: 100%;
   aspect-ratio: 1 / 1;
-  border-radius: 6px;
+  border-radius: var(--board-radius);
   overflow: hidden;
-  border: 2px solid var(--line);
-  box-shadow: 0 12px 28px rgba(0, 0, 0, 0.28);
+  border: 2px solid var(--board-border);
+  box-shadow:
+    0 0 0 1px rgba(0, 0, 0, 0.32),
+    0 12px 28px rgba(0, 0, 0, 0.28);
 }
 
 .magnum-cg-wrap {
@@ -62,7 +64,7 @@
   height: 100% !important;
 }
 
-/* Warm parchment-wood board palette matching Magnum-Chess mockup */
+/* Squares and highlights come from the active Board Theme (board-themes.css). */
 .magnum-cg-wrap cg-board {
   background-color: var(--board-light);
   background-image: repeating-conic-gradient(var(--board-dark) 0% 25%, var(--board-light) 0% 50%);
@@ -70,22 +72,46 @@
 }
 
 .magnum-cg-wrap square.move-dest {
-  background: radial-gradient(rgba(48, 38, 21, 0.45) 22%, rgba(0, 0, 0, 0) 24%);
+  background: radial-gradient(var(--board-move-dest) 22%, transparent 24%);
 }
 
 .magnum-cg-wrap square.move-dest.oc {
-  background: radial-gradient(transparent 0%, transparent 78%, rgba(48, 38, 21, 0.45) 80%);
+  background: radial-gradient(transparent 0%, transparent 78%, var(--board-move-dest) 80%);
 }
 
-.magnum-cg-wrap square.selected {
-  background-color: rgba(246, 220, 102, 0.48);
+.magnum-cg-wrap cg-board square.move-dest:hover {
+  background: var(--board-move-dest);
 }
 
 .magnum-cg-wrap square.last-move {
-  background-color: rgba(230, 189, 123, 0.36);
+  background-color: var(--board-last-move);
+  box-shadow: inset 0 0 0 1px var(--board-highlight);
+}
+
+.magnum-cg-wrap square.selected {
+  background-color: var(--board-selected);
+  box-shadow:
+    inset 0 0 0 3px var(--board-highlight),
+    inset 0 0 0 4px rgba(35, 26, 18, 0.56);
+}
+
+/* Amber square highlight (the `yellow` brush), e.g. the piece a hint points at. */
+.magnum-cg-wrap cg-board square.hint-square {
+  border-radius: 4px;
+  background-color: color-mix(in srgb, var(--board-hint) 26%, transparent);
+  box-shadow:
+    inset 0 0 0 1px rgba(104, 70, 20, 0.7),
+    inset 0 0 0 4px var(--board-hint),
+    inset 0 0 0 5px rgba(104, 70, 20, 0.7),
+    inset 0 0 14px var(--board-hint);
+}
+
+.magnum-cg-wrap cg-board square.hint-square.selected {
+  background-color: var(--board-selected);
 }
 
 .magnum-cg-wrap coords {
+  font-family: var(--font-mono);
   font-weight: 700;
   font-size: 11px;
   line-height: 1;
@@ -106,6 +132,7 @@
   left: 0;
   width: 100%;
   height: 12.5%;
+  text-transform: none;
 }
 
 .magnum-cg-wrap coords coord {
@@ -130,12 +157,13 @@
 /* The DOM order is always 1–8 / a–h, so which labels land on dark squares swaps with the side. */
 .magnum-cg-wrap.orientation-white coords coord:nth-child(odd),
 .magnum-cg-wrap.orientation-black coords coord:nth-child(even) {
-  color: #fff4e1;
+  color: var(--board-coord-on-dark);
+  text-shadow: var(--board-coord-halo);
 }
 
 .magnum-cg-wrap.orientation-white coords coord:nth-child(even),
 .magnum-cg-wrap.orientation-black coords coord:nth-child(odd) {
-  color: #342318;
+  color: var(--board-coord-on-light);
 }
 
 /* Square Coords: a click-through 8×8 grid labelling each square in its top-left corner,
@@ -160,18 +188,17 @@
   min-width: 0;
   min-height: 0;
   padding: 3px 0 0 3px;
-  font:
-    750 clamp(8px, 2.4cqw, 12px) / 1 system-ui,
-    sans-serif;
+  font: 700 clamp(8px, 2.4cqw, 12px) / 1 var(--font-mono);
   pointer-events: none;
 }
 
 .square-coord.light {
-  color: #342318;
+  color: var(--board-coord-on-light);
 }
 
 .square-coord.dark {
-  color: #fff4e1;
+  color: var(--board-coord-on-dark);
+  text-shadow: var(--board-coord-halo);
 }
 
 /* Move Classification badge: the same click-through grid, one cell occupied. */
@@ -223,36 +250,57 @@
   width: 12.5%;
   height: 50%;
   display: grid;
-  grid-template-rows: repeat(4, 1fr);
-  background: var(--panel);
-  border: 1px solid var(--gold);
-  border-radius: 6px;
+  grid-template-rows: repeat(4, minmax(0, 1fr));
+  border: 2px solid var(--board-border);
+  border-radius: var(--board-radius);
   overflow: hidden;
   box-shadow: 0 10px 24px rgba(0, 0, 0, 0.45);
 }
 
+/* White pieces sit on the dark square color and black pieces on the light one, for contrast. */
 .promotion-choice {
-  display: grid;
-  place-items: center;
+  display: block;
+  min-width: 0;
+  min-height: 0;
+  padding: 0;
   border: 0;
-  border-bottom: 1px solid var(--line);
-  background: var(--panel);
-  color: var(--ink);
-  font-size: clamp(22px, 4vw, 38px);
-  line-height: 1;
+  border-bottom: 1px solid rgba(23, 20, 15, 0.35);
+  background: var(--board-light);
   cursor: pointer;
-  transition: background-color 120ms ease;
+  transition:
+    background-color var(--motion-control) ease,
+    box-shadow var(--motion-control) ease;
+}
+
+.promotion-column[data-color='white'] .promotion-choice {
+  background: var(--board-dark);
 }
 
 .promotion-choice:last-child {
   border-bottom: 0;
 }
 
-.promotion-choice:hover,
-.promotion-choice:focus-visible {
-  background: var(--gold);
-  color: var(--on-gold);
+.promotion-column .promotion-choice:is(:hover, :focus-visible) {
+  background-image: linear-gradient(var(--board-last-move), var(--board-last-move));
+  box-shadow:
+    inset 0 0 0 3px var(--board-hint),
+    inset 0 0 0 4px rgba(35, 26, 18, 0.7);
   outline: none;
+}
+
+.cg-wrap.promotion-piece {
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+}
+
+.cg-wrap.promotion-piece piece {
+  width: 100%;
+  height: 100%;
+  background-position: center;
+  background-repeat: no-repeat;
+  background-size: contain;
+  will-change: auto;
 }
 
 .board-toolbar {
@@ -297,7 +345,7 @@
   }
 }
 
-/* Static FEN thumbnail (MiniBoard): a plain CSS grid reusing the board palette and cburnett pieces. */
+/* Static FEN thumbnail (MiniBoard): a plain CSS grid sharing the Board Theme and Piece Set. */
 .cg-wrap.mini-board {
   display: grid;
   grid-template-columns: repeat(8, 1fr);
@@ -306,8 +354,8 @@
   aspect-ratio: 1 / 1;
   box-sizing: border-box;
   overflow: hidden;
-  border: 2px solid var(--line);
-  border-radius: 6px;
+  border: 2px solid var(--board-border);
+  border-radius: var(--board-radius);
   box-shadow: 0 8px 20px rgba(0, 0, 0, 0.24);
 }
 
@@ -323,7 +371,8 @@
 }
 
 .mini-board-square.last-move {
-  background-image: linear-gradient(rgba(230, 189, 123, 0.36), rgba(230, 189, 123, 0.36));
+  background-image: linear-gradient(var(--board-last-move), var(--board-last-move));
+  box-shadow: inset 0 0 0 1px var(--board-highlight);
 }
 
 .mini-board-piece-host {

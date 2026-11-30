@@ -1,13 +1,10 @@
 import { BOT_PROFILES, type BotProfile } from '../../bots';
 
-const tagClass =
-  'rounded-full border border-[var(--line)] px-2 py-0.5 text-[11px] font-semibold text-[var(--muted)]';
-
 export function BotSkillTags({ bot }: { bot: BotProfile }) {
   return (
     <div className="flex flex-wrap gap-1.5">
-      <span className={tagClass}>{bot.skillLevel}</span>
-      <span className={tagClass}>~{bot.rating} Elo</span>
+      <span className="tag">{bot.skillLevel}</span>
+      <span className="tag">~{bot.rating} Elo</span>
     </div>
   );
 }
@@ -29,14 +26,12 @@ export function BotSelector({ selectedId, onSelect }: BotSelectorProps) {
               type="button"
               aria-pressed={selected}
               aria-label={`${bot.name}, ${bot.skillLevel}, about ${bot.rating} Elo`}
-              className={`surface-card grid h-full w-full gap-2 text-left transition-colors ${
-                selected ? 'border-[var(--gold)]' : 'hover:border-[var(--muted)]'
-              }`}
+              className="surface-card bot-card grid h-full w-full content-start gap-2 text-left"
               onClick={() => onSelect(bot.id)}
             >
               <div className="flex items-start justify-between gap-2">
                 <h2 className="text-lg">{bot.name}</h2>
-                <span className="text-sm font-semibold text-[var(--gold)]">{bot.rating}</span>
+                <span className="bot-card-rating">{bot.rating}</span>
               </div>
               <BotSkillTags bot={bot} />
               <p className="text-sm font-semibold">{bot.tagline}</p>

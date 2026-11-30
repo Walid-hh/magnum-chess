@@ -1,0 +1,677 @@
+/* Modern Chess Atelier design system: App Theme × Color Mode tokens, base elements and the
+   shared control tiers. Move Classification tokens live in board.css. */
+
+/* ---------- Shared and Color Mode tokens ---------- */
+
+:root {
+  color-scheme: dark;
+
+  --card-radius: 10px;
+  --control-radius: 8px;
+  --board-radius: 6px;
+
+  --motion-control: 140ms;
+  --motion-popover: 180ms;
+  --motion-rail: 200ms;
+  --motion-eval: 280ms;
+
+  /* Tactile elevation: a top inner sheen carries depth in Dark Color Mode. */
+  --surface-sheen: inset 0 1px 0 rgba(255, 248, 235, 0.05);
+  --surface-shadow: 0 1px 2px rgba(0, 0, 0, 0.22);
+  --primary-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.16), 0 1px 2px rgba(0, 0, 0, 0.35);
+  --primary-hover-sheen: inset 0 1px 0 rgba(255, 255, 255, 0.32);
+  --lift-shadow: 0 4px 12px rgba(0, 0, 0, 0.38);
+  --press-shadow: inset 0 2px 6px rgba(0, 0, 0, 0.6);
+
+  /* Semantic training trio: success, error and Hint Ladder amber. */
+  --success: #34b876;
+  --success-soft: rgba(52, 184, 118, 0.14);
+  --success-border: rgba(52, 184, 118, 0.45);
+  --danger: #e55b4d;
+  --danger-soft: rgba(229, 91, 77, 0.14);
+  --danger-border: rgba(229, 91, 77, 0.45);
+  --hint: #e5a93c;
+  --hint-soft: rgba(229, 169, 60, 0.14);
+  --hint-border: rgba(229, 169, 60, 0.45);
+
+  /* Aliases for styles that still use the earlier token names. */
+  --gold: var(--accent);
+  --on-gold: var(--on-accent);
+  --good: var(--success);
+  --bad: var(--danger);
+  --radius: var(--card-radius);
+}
+
+/* Warm ambient elevation in Light Color Mode. */
+:root[data-theme='light'] {
+  color-scheme: light;
+
+  --surface-sheen: inset 0 1px 0 rgba(255, 255, 255, 0.7);
+  --surface-shadow: 0 1px 2px rgba(74, 55, 30, 0.07), 0 6px 20px rgba(74, 55, 30, 0.07);
+  --primary-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.18), 0 1px 2px rgba(60, 44, 22, 0.22);
+  --lift-shadow: 0 4px 12px rgba(74, 55, 30, 0.18);
+  --press-shadow: inset 0 2px 5px rgba(30, 20, 10, 0.24);
+
+  --success: #1f8a52;
+  --success-soft: rgba(31, 138, 82, 0.12);
+  --success-border: rgba(31, 138, 82, 0.4);
+  --danger: #c4382c;
+  --danger-soft: rgba(196, 56, 44, 0.12);
+  --danger-border: rgba(196, 56, 44, 0.4);
+  --hint: #b07212;
+  --hint-soft: rgba(176, 114, 18, 0.12);
+  --hint-border: rgba(176, 114, 18, 0.4);
+}
+
+/* ---------- App Theme × Color Mode palettes ---------- */
+
+:root,
+:root[data-app-theme='atelier-indigo'][data-theme='dark'] {
+  --bg: #141311;
+  --rail: #1a1916;
+  --well: #171614;
+  --panel: #201e1b;
+  --raised: #2a2723;
+  --raised-hover: #35312b;
+  --line: #34302a;
+  --line-strong: #453f36;
+  --ink: #f4efe6;
+  --ink-strong: #ffffff;
+  --muted: #b6ac9f;
+  --muted-strong: #d3cabd;
+
+  --accent: #5e38e8;
+  --accent-hover: #7752ff;
+  --accent-active: #411fb8;
+  --accent-border: rgba(155, 128, 255, 0.3);
+  --accent-hover-border: #a58bff;
+  --accent-active-border: #7352f0;
+  --accent-text: #a28aff;
+  --accent-soft: rgba(94, 56, 232, 0.2);
+  --accent-glow: rgba(108, 72, 255, 0.48);
+  --accent-indicator: #7756f2;
+  --on-accent: #ffffff;
+  --on-accent-active: #e9e3ff;
+
+  --art-rim: #7d5de8;
+  --art-facet-hi: #e1bf98;
+  --art-facet-mid: #6a50c2;
+  --art-facet-lo: #3b2b70;
+  --art-shadow: #2b1c50;
+  --art-opacity: 0.58;
+}
+
+:root[data-app-theme='atelier-indigo'][data-theme='light'] {
+  --bg: #f6f2ea;
+  --rail: #eee8dd;
+  --well: #f4eee4;
+  --panel: #fdfbf7;
+  --raised: #f1ece2;
+  --raised-hover: #fffefb;
+  --line: #dfd6c7;
+  --line-strong: #c9bda9;
+  --ink: #241f18;
+  --ink-strong: #120f0a;
+  --muted: #665c50;
+  --muted-strong: #473f34;
+
+  --accent: #4724d6;
+  --accent-hover: #5d38f0;
+  --accent-active: #2e129c;
+  --accent-border: rgba(71, 36, 214, 0.55);
+  --accent-hover-border: #8668ff;
+  --accent-active-border: #2e129c;
+  --accent-text: #3f1ec4;
+  --accent-soft: rgba(71, 36, 214, 0.1);
+  --accent-glow: rgba(93, 56, 240, 0.34);
+  --accent-indicator: #7756f2;
+  --on-accent: #ffffff;
+  --on-accent-active: #e9e3ff;
+
+  --art-rim: #6a4be0;
+  --art-facet-hi: #c79a68;
+  --art-facet-mid: #8f78dc;
+  --art-facet-lo: #c3b5ee;
+  --art-shadow: #b4a5e0;
+  --art-opacity: 0.42;
+}
+
+:root[data-app-theme='atelier-brass'][data-theme='dark'] {
+  --bg: #161411;
+  --rail: #1c1915;
+  --well: #181511;
+  --panel: #221f1a;
+  --raised: #2d2922;
+  --raised-hover: #38332a;
+  --line: #38332a;
+  --line-strong: #4a4336;
+  --ink: #f4efe6;
+  --ink-strong: #ffffff;
+  --muted: #b3a897;
+  --muted-strong: #d4c9b6;
+
+  --accent: #d4a259;
+  --accent-hover: #e6b972;
+  --accent-active: #a87c3c;
+  --accent-border: rgba(240, 205, 145, 0.35);
+  --accent-hover-border: #f2cd92;
+  --accent-active-border: #b88a47;
+  --accent-text: #e4bc7d;
+  --accent-soft: rgba(212, 162, 89, 0.17);
+  --accent-glow: rgba(212, 162, 89, 0.4);
+  --accent-indicator: #d4a259;
+  --on-accent: #231b10;
+  --on-accent-active: #171006;
+
+  --art-rim: #d4a259;
+  --art-facet-hi: #f0d9ae;
+  --art-facet-mid: #9a7540;
+  --art-facet-lo: #4f3c22;
+  --art-shadow: #2c2112;
+  --art-opacity: 0.55;
+}
+
+:root[data-app-theme='atelier-brass'][data-theme='light'] {
+  --bg: #f6f1e7;
+  --rail: #ede6d8;
+  --well: #f2ebdd;
+  --panel: #fffbf3;
+  --raised: #f0e9da;
+  --raised-hover: #fffdf8;
+  --line: #ded3bd;
+  --line-strong: #c8ba9d;
+  --ink: #261f14;
+  --ink-strong: #130f08;
+  --muted: #665a47;
+  --muted-strong: #473d2e;
+
+  --accent: #8c5a1f;
+  --accent-hover: #9e6828;
+  --accent-active: #6a4213;
+  --accent-border: rgba(140, 90, 31, 0.55);
+  --accent-hover-border: #bd8945;
+  --accent-active-border: #55340d;
+  --accent-text: #784914;
+  --accent-soft: rgba(140, 90, 31, 0.11);
+  --accent-glow: rgba(158, 104, 40, 0.34);
+  --accent-indicator: #8c5a1f;
+  --on-accent: #ffffff;
+  --on-accent-active: #fdeed6;
+
+  --art-rim: #a8742f;
+  --art-facet-hi: #8c5a1f;
+  --art-facet-mid: #c9a266;
+  --art-facet-lo: #e5cfa5;
+  --art-shadow: #d6bd8e;
+  --art-opacity: 0.42;
+}
+
+:root[data-app-theme='obsidian-slate'][data-theme='dark'] {
+  --bg: #111317;
+  --rail: #15181e;
+  --well: #13161b;
+  --panel: #1a1d24;
+  --raised: #242832;
+  --raised-hover: #2e3340;
+  --line: #2d323d;
+  --line-strong: #404756;
+  --ink: #eef1f6;
+  --ink-strong: #ffffff;
+  --muted: #a4acba;
+  --muted-strong: #c8cfda;
+
+  --accent: #3b82f6;
+  --accent-hover: #5c99ff;
+  --accent-active: #1e55bd;
+  --accent-border: rgba(150, 190, 255, 0.32);
+  --accent-hover-border: #9cc2ff;
+  --accent-active-border: #3b74d6;
+  --accent-text: #7cb0ff;
+  --accent-soft: rgba(59, 130, 246, 0.17);
+  --accent-glow: rgba(59, 130, 246, 0.45);
+  --accent-indicator: #5c99ff;
+  --on-accent: #0b121d;
+  --on-accent-active: #eaf2ff;
+
+  --art-rim: #5c99ff;
+  --art-facet-hi: #c3d8f7;
+  --art-facet-mid: #3d68ad;
+  --art-facet-lo: #22385e;
+  --art-shadow: #142038;
+  --art-opacity: 0.58;
+}
+
+:root[data-app-theme='obsidian-slate'][data-theme='light'] {
+  --bg: #f4f6f9;
+  --rail: #eaeef4;
+  --well: #eef1f6;
+  --panel: #ffffff;
+  --raised: #edf0f5;
+  --raised-hover: #fafbfd;
+  --line: #d8dee8;
+  --line-strong: #bec7d5;
+  --ink: #171d27;
+  --ink-strong: #080c13;
+  --muted: #535e70;
+  --muted-strong: #374051;
+
+  --accent: #2563eb;
+  --accent-hover: #2b6bef;
+  --accent-active: #1a46b0;
+  --accent-border: rgba(37, 99, 235, 0.55);
+  --accent-hover-border: #6c9bf5;
+  --accent-active-border: #143890;
+  --accent-text: #204fc4;
+  --accent-soft: rgba(37, 99, 235, 0.1);
+  --accent-glow: rgba(43, 107, 239, 0.34);
+  --accent-indicator: #2563eb;
+  --on-accent: #ffffff;
+  --on-accent-active: #e6eeff;
+
+  --art-rim: #3b76e8;
+  --art-facet-hi: #2f5fb8;
+  --art-facet-mid: #7fa6ee;
+  --art-facet-lo: #bdd0f5;
+  --art-shadow: #a9bfe8;
+  --art-opacity: 0.4;
+}
+
+:root[data-app-theme='tournament-club'][data-theme='dark'] {
+  --bg: #121614;
+  --rail: #161c19;
+  --well: #141916;
+  --panel: #1b211d;
+  --raised: #252d28;
+  --raised-hover: #2f3933;
+  --line: #2d3630;
+  --line-strong: #404d45;
+  --ink: #eef2ec;
+  --ink-strong: #ffffff;
+  --muted: #a2ada4;
+  --muted-strong: #c9d3ca;
+
+  --accent: #2f9e66;
+  --accent-hover: #3fb67a;
+  --accent-active: #1e6e46;
+  --accent-border: rgba(140, 225, 180, 0.3);
+  --accent-hover-border: #8be0b4;
+  --accent-active-border: #2f8a5c;
+  --accent-text: #67cf97;
+  --accent-soft: rgba(47, 158, 102, 0.17);
+  --accent-glow: rgba(47, 158, 102, 0.45);
+  --accent-indicator: #3fb67a;
+  --on-accent: #08140d;
+  --on-accent-active: #e6fbef;
+
+  --art-rim: #4dbd85;
+  --art-facet-hi: #d6e8c4;
+  --art-facet-mid: #2f7a55;
+  --art-facet-lo: #1c4733;
+  --art-shadow: #10281d;
+  --art-opacity: 0.58;
+}
+
+:root[data-app-theme='tournament-club'][data-theme='light'] {
+  --bg: #f4f5f0;
+  --rail: #e9ece3;
+  --well: #eef0e9;
+  --panel: #fcfdf9;
+  --raised: #ecefe6;
+  --raised-hover: #fefffc;
+  --line: #d7dccd;
+  --line-strong: #bcc5b0;
+  --ink: #1a2119;
+  --ink-strong: #0a0f0a;
+  --muted: #535e50;
+  --muted-strong: #384135;
+
+  --accent: #1f7a4c;
+  --accent-hover: #218253;
+  --accent-active: #14573a;
+  --accent-border: rgba(31, 122, 76, 0.55);
+  --accent-hover-border: #4fa87a;
+  --accent-active-border: #0f442d;
+  --accent-text: #1a6841;
+  --accent-soft: rgba(31, 122, 76, 0.11);
+  --accent-glow: rgba(33, 130, 83, 0.34);
+  --accent-indicator: #1f7a4c;
+  --on-accent: #ffffff;
+  --on-accent-active: #e2f6ea;
+
+  --art-rim: #2f8f60;
+  --art-facet-hi: #1f6e47;
+  --art-facet-mid: #79b394;
+  --art-facet-lo: #bcd9c8;
+  --art-shadow: #a8c8b5;
+  --art-opacity: 0.4;
+}
+
+/* ---------- Base elements ---------- */
+
+/* Layered below Tailwind's utilities, so a utility class applied to an element wins. */
+@layer base {
+  * {
+    box-sizing: border-box;
+  }
+
+  html,
+  body {
+    margin: 0;
+    padding: 0;
+    min-height: 100%;
+    background-color: var(--bg);
+    color: var(--ink);
+    font-family: var(--font-sans);
+    font-size: 14px;
+    line-height: 1.5;
+    -webkit-font-smoothing: antialiased;
+  }
+
+  h1,
+  h2,
+  h3 {
+    font-family: var(--font-display);
+    font-weight: 500;
+    line-height: 1.1;
+    /* Keeps that line height under `text-*` size utilities; `leading-*` still overrides it. */
+    --tw-leading: 1.1;
+    margin: 0;
+  }
+
+  code,
+  kbd,
+  pre,
+  samp {
+    font-family: var(--font-mono);
+  }
+
+  button,
+  select,
+  input,
+  textarea {
+    font: inherit;
+    color: inherit;
+  }
+
+  :focus-visible {
+    outline: 2px solid var(--accent-indicator);
+    outline-offset: 0;
+    box-shadow: 0 0 0 4px color-mix(in srgb, var(--accent-indicator) 24%, transparent);
+  }
+}
+
+@layer components {
+  /* ---------- Control tiers: shared shape ---------- */
+
+  .primary-btn,
+  .secondary-btn,
+  .quiet-btn:not(:where(select)),
+  .ghost-btn,
+  .icon-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    min-height: 36px;
+    padding: 7px 13px;
+    border: 1px solid transparent;
+    border-radius: var(--control-radius);
+    font-weight: 600;
+    cursor: pointer;
+    transition:
+      background-color var(--motion-control) ease,
+      border-color var(--motion-control) ease,
+      color var(--motion-control) ease,
+      box-shadow var(--motion-control) ease,
+      transform var(--motion-control) ease;
+  }
+
+  /* ---------- Primary ---------- */
+
+  .primary-btn {
+    background: var(--accent);
+    border-color: var(--accent-border);
+    color: var(--on-accent);
+    box-shadow: var(--primary-shadow);
+  }
+
+  .primary-btn:hover:not(:disabled) {
+    background: var(--accent-hover);
+    border-color: var(--accent-hover-border);
+    box-shadow:
+      var(--primary-hover-sheen),
+      0 5px 16px var(--accent-glow);
+    transform: translateY(-1px);
+  }
+
+  .primary-btn:active:not(:disabled) {
+    background: var(--accent-active);
+    border-color: var(--accent-active-border);
+    color: var(--on-accent-active);
+    box-shadow: var(--press-shadow);
+    transform: translateY(1px);
+  }
+
+  /* ---------- Secondary (`.quiet-btn` is its earlier name) ---------- */
+
+  .secondary-btn,
+  .quiet-btn:not(:where(select)) {
+    background: var(--raised);
+    border-color: var(--line);
+    color: var(--ink);
+    box-shadow: var(--surface-sheen);
+  }
+
+  .secondary-btn[aria-pressed='true'],
+  .quiet-btn:not(:where(select))[aria-pressed='true'] {
+    background: var(--accent-soft);
+    border-color: var(--accent-active-border);
+    color: var(--accent-text);
+  }
+
+  .secondary-btn:hover:not(:disabled),
+  .quiet-btn:not(:where(select)):hover:not(:disabled) {
+    background: var(--raised-hover);
+    border-color: var(--accent-hover-border);
+    color: var(--ink-strong);
+    box-shadow:
+      var(--lift-shadow),
+      0 0 0 1px var(--accent-soft);
+    transform: translateY(-1px);
+  }
+
+  .secondary-btn:active:not(:disabled),
+  .quiet-btn:not(:where(select)):active:not(:disabled) {
+    background: color-mix(in srgb, var(--accent) 10%, var(--well));
+    border-color: var(--accent-active-border);
+    color: var(--accent-text);
+    box-shadow: var(--press-shadow);
+    transform: translateY(1px);
+  }
+
+  /* ---------- Ghost and Icon ---------- */
+
+  .ghost-btn,
+  .icon-btn {
+    background: transparent;
+    color: var(--muted);
+  }
+
+  .icon-btn {
+    flex: none;
+    width: 34px;
+    height: 34px;
+    min-height: 34px;
+    padding: 0;
+  }
+
+  .ghost-btn:hover:not(:disabled),
+  .icon-btn:hover:not(:disabled) {
+    background: var(--raised-hover);
+    border-color: var(--line-strong);
+    color: var(--ink-strong);
+    box-shadow: var(--lift-shadow);
+    transform: translateY(-1px);
+  }
+
+  .ghost-btn:is([aria-pressed='true'], [aria-expanded='true']),
+  .icon-btn:is([aria-pressed='true'], [aria-expanded='true']) {
+    background: var(--accent-soft);
+    border-color: var(--accent-active-border);
+    color: var(--accent-text);
+  }
+
+  .ghost-btn:active:not(:disabled),
+  .icon-btn:active:not(:disabled) {
+    background: var(--accent-soft);
+    border-color: var(--accent-active-border);
+    color: var(--accent-text);
+    box-shadow: var(--press-shadow);
+    transform: translateY(1px);
+  }
+
+  /* Keep the focus ring visible over each tier's own shadows. */
+  .primary-btn:focus-visible:not(:active),
+  .secondary-btn:focus-visible:not(:active),
+  .quiet-btn:not(:where(select)):focus-visible:not(:active),
+  .ghost-btn:focus-visible:not(:active),
+  .icon-btn:focus-visible:not(:active) {
+    box-shadow: 0 0 0 4px color-mix(in srgb, var(--accent-indicator) 24%, transparent);
+  }
+
+  .primary-btn:disabled,
+  .secondary-btn:disabled,
+  .quiet-btn:disabled,
+  .ghost-btn:disabled,
+  .icon-btn:disabled {
+    box-shadow: none;
+    opacity: 0.42;
+    cursor: not-allowed;
+  }
+
+  /* ---------- Segmented control ---------- */
+
+  .segmented {
+    display: inline-flex;
+    gap: 2px;
+    padding: 3px;
+    background: var(--well);
+    border: 1px solid var(--line);
+    border-radius: calc(var(--control-radius) + 1px);
+  }
+
+  .segmented-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    min-width: 48px;
+    min-height: 29px;
+    padding: 3px 11px;
+    border: 1px solid transparent;
+    border-radius: calc(var(--control-radius) - 2px);
+    background: transparent;
+    color: var(--muted);
+    font-weight: 600;
+    cursor: pointer;
+    transition:
+      background-color var(--motion-control) ease,
+      border-color var(--motion-control) ease,
+      color var(--motion-control) ease,
+      box-shadow var(--motion-control) ease,
+      transform var(--motion-control) ease;
+  }
+
+  .segmented-btn:hover:not(:disabled) {
+    background: var(--raised);
+    color: var(--ink-strong);
+  }
+
+  .segmented-btn:is([aria-pressed='true'], [aria-selected='true'], [aria-checked='true']) {
+    background: var(--raised);
+    border-color: var(--accent-active-border);
+    color: var(--ink);
+    box-shadow: var(--surface-shadow);
+  }
+
+  .segmented-btn:active:not(:disabled) {
+    box-shadow: var(--press-shadow);
+    transform: translateY(1px);
+  }
+
+  .segmented-btn:focus-visible:not(:active) {
+    box-shadow: 0 0 0 4px color-mix(in srgb, var(--accent-indicator) 24%, transparent);
+  }
+
+  .segmented-btn:disabled {
+    opacity: 0.42;
+    box-shadow: none;
+    cursor: not-allowed;
+  }
+}
+
+@layer base {
+  /* ---------- Inputs and selects ---------- */
+
+  /* Element specificity: enough to follow Tailwind's reset in this layer, while any class can still
+   size and restyle a field. */
+  input:where(
+    :not([type='checkbox'], [type='radio'], [type='range'], [type='file'], [type='color'])
+  ),
+  textarea {
+    min-height: 36px;
+    padding: 7px 10px;
+    border: 1px solid var(--line);
+    border-radius: var(--control-radius);
+    background: var(--well);
+    transition:
+      border-color var(--motion-control) ease,
+      box-shadow var(--motion-control) ease;
+  }
+
+  /* `select.quiet-btn` outranks the button look on selects that still carry that class. */
+  select,
+  select.quiet-btn {
+    min-height: 36px;
+    padding: 7px 10px;
+    border: 1px solid var(--line);
+    border-radius: var(--control-radius);
+    background: var(--well);
+    cursor: pointer;
+    transition:
+      border-color var(--motion-control) ease,
+      box-shadow var(--motion-control) ease;
+  }
+
+  :where(input, textarea)::placeholder {
+    color: var(--muted);
+  }
+
+  :where(input, textarea, select):hover:where(:not(:disabled)),
+  select.quiet-btn:hover:where(:not(:disabled)) {
+    border-color: var(--line-strong);
+  }
+
+  :where(input, textarea, select):disabled {
+    opacity: 0.42;
+    cursor: not-allowed;
+  }
+
+  input[aria-invalid='true'],
+  textarea[aria-invalid='true'],
+  select[aria-invalid='true'] {
+    border-color: var(--danger);
+  }
+}
+
+/* ---------- Reduced motion ---------- */
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation: none !important;
+    transition: none !important;
+    scroll-behavior: auto !important;
+  }
+}

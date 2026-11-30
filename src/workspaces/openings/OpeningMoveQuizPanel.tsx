@@ -139,10 +139,10 @@ export function OpeningMoveQuizPanel({
                     <strong>
                       {missed.moveLabel} {missed.san} · {lineName(missed.question.lineId)}
                     </strong>
-                    <p className="text-sm text-[var(--bad)]">
+                    <p className="tone-text text-sm" data-tone="danger">
                       Your answer: {chosen ? missed.options[chosen.chosenIndex] : '—'}
                     </p>
-                    <p className="text-sm text-[var(--good)]">
+                    <p className="tone-text text-sm" data-tone="success">
                       Correct answer: {missed.question.correctAnswer}
                     </p>
                     <p className="text-sm text-[var(--muted)]">{missed.question.explanation}</p>
@@ -168,7 +168,7 @@ export function OpeningMoveQuizPanel({
   return (
     <div className="grid gap-4">
       {filters}
-      <div className="grid items-start gap-6 lg:grid-cols-[minmax(0,560px)_minmax(0,1fr)]">
+      <div className="board-layout" data-view="study">
         <figure className="grid gap-2">
           <ChessBoard
             fen={item.fen}
@@ -195,7 +195,7 @@ export function OpeningMoveQuizPanel({
               </span>
               <span className="text-xs text-[var(--muted)]">{lineName(item.question.lineId)}</span>
             </div>
-            <div className="quiz-progress" aria-hidden="true">
+            <div className="progress-track" aria-hidden="true">
               <div style={{ width: `${(100 * (session.currentIndex + 1)) / total}%` }} />
             </div>
           </div>

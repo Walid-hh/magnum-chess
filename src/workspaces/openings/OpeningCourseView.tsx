@@ -185,34 +185,32 @@ export function OpeningCourseView({
   );
 
   return (
-    <div className="grid gap-5">
-      <div className="grid gap-2">
-        <div>
-          <button type="button" className="quiet-btn" onClick={onBack}>
-            <ArrowLeft size={15} aria-hidden="true" />
-            <span>Opening Catalog</span>
-          </button>
-        </div>
-        <span className="eyebrow">Opening Course · {MODE_EYEBROW[mode]}</span>
-        <div className="flex flex-wrap items-center gap-3">
-          <h1 className="text-3xl tracking-tight sm:text-4xl">{course.name}</h1>
-          <BookmarkButton
-            courseName={course.name}
-            bookmarked={progress?.bookmarked ?? false}
-            onToggle={onToggleBookmark}
-          />
-        </div>
+    <div className="grid gap-3.5">
+      <header className="workspace-head">
+        <button type="button" className="ghost-btn" onClick={onBack}>
+          <ArrowLeft size={15} aria-hidden="true" />
+          <span>Opening Catalog</span>
+        </button>
+        <h1>{course.name}</h1>
+        <BookmarkButton
+          courseName={course.name}
+          bookmarked={progress?.bookmarked ?? false}
+          onToggle={onToggleBookmark}
+        />
+        <p className="workspace-head-meta" title={course.tagline}>
+          {course.tagline}
+        </p>
         <CourseTags course={course} />
-        <p className="text-[var(--muted)]">{course.tagline}</p>
-      </div>
+      </header>
 
-      <div className="flex flex-wrap items-center gap-3">
-        <div className="flex flex-wrap gap-1.5" role="group" aria-label="Course mode">
+      <div className="study-bar">
+        <span className="eyebrow">Opening Course · {MODE_EYEBROW[mode]}</span>
+        <div className="segmented segmented-wrap" role="group" aria-label="Course mode">
           {MODE_OPTIONS.map((option) => (
             <button
               key={option.value}
               type="button"
-              className="quiet-btn"
+              className="segmented-btn"
               aria-pressed={mode === option.value}
               onClick={() => selectMode(option.value)}
             >
@@ -221,7 +219,7 @@ export function OpeningCourseView({
             </button>
           ))}
         </div>
-        <p className="text-xs text-[var(--muted)]">
+        <p className="study-bar-progress">
           {learnedLineIds.size} / {course.lines.length} Lines learned · {drilledLineIds.size} /{' '}
           {course.lines.length} drilled
           {quizTotal > 0 && ` · Quiz: ${quizMastered} / ${quizTotal}`}
@@ -229,20 +227,24 @@ export function OpeningCourseView({
       </div>
 
       {(mode === 'learn' || mode === 'drill') && (
-        <div className="flex flex-wrap gap-1.5" role="group" aria-label="Lines">
+        <div
+          className="segmented segmented-wrap justify-self-start"
+          role="group"
+          aria-label="Lines"
+        >
           {course.lines.map((line) => (
             <button
               key={line.id}
               type="button"
-              className="quiet-btn text-sm"
+              className="segmented-btn text-sm"
               aria-pressed={lineId === line.id}
               onClick={() => selectLine(line.id)}
             >
               {learnedLineIds.has(line.id) && (
-                <CheckCircle2 size={14} aria-label="Learned" className="text-[var(--gold)]" />
+                <CheckCircle2 size={14} aria-label="Learned" className="text-[var(--success)]" />
               )}
               {drilledLineIds.has(line.id) && (
-                <Target size={14} aria-label="Drilled" className="text-[var(--gold)]" />
+                <Target size={14} aria-label="Drilled" className="text-[var(--success)]" />
               )}
               <span>{line.name}</span>
             </button>
@@ -273,7 +275,7 @@ export function OpeningCourseView({
           onNextLine={nextLine ? () => selectLine(nextLine.id) : undefined}
         />
       ) : (
-        <div className="grid items-start gap-6 lg:grid-cols-[minmax(0,560px)_minmax(0,1fr)]">
+        <div className="board-layout" data-view="study">
           <ChessBoard
             fen={view.fen}
             orientation={orientation}
@@ -319,7 +321,7 @@ export function OpeningCourseView({
             </div>
 
             <div
-              className="rounded-lg border border-[var(--line)] bg-[var(--raised)] p-3"
+              className="feedback"
               role="region"
               aria-label="Move explanation"
               aria-live="polite"
@@ -367,7 +369,7 @@ export function OpeningCourseView({
                 <button
                   key={index}
                   type="button"
-                  className="quiet-btn min-h-0 px-2 py-1 text-xs"
+                  className="quiet-btn min-h-[28px] px-2.5 py-1 font-mono text-[12px]"
                   aria-pressed={view.ply === index + 1}
                   onClick={() => selectPly(index + 1)}
                 >

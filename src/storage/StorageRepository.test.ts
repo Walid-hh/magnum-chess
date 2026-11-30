@@ -12,6 +12,13 @@ import {
   toggleCourseBookmark,
 } from '../openings/progress';
 
+const appearanceDefaults = {
+  appTheme: 'atelier-indigo',
+  boardTheme: null,
+  pieceSet: 'classic',
+  sidebarCollapsed: null,
+};
+
 const sampleReview = (overrides: Partial<GameReviewRecord> = {}): GameReviewRecord => ({
   id: 'review-1',
   title: 'The Opera Game',
@@ -68,6 +75,7 @@ describe.each(adapters)('StorageRepository ($name)', ({ create }) => {
   it('returns dark-first default preferences and merges partial updates', async () => {
     const defaults = await storage.getPreferences();
     expect(defaults).toEqual({
+      ...appearanceDefaults,
       theme: 'dark',
       showCoordinates: true,
       showSquareCoordinates: false,
@@ -77,6 +85,7 @@ describe.each(adapters)('StorageRepository ($name)', ({ create }) => {
 
     const updated = await storage.savePreferences({ theme: 'light', soundEnabled: false });
     expect(updated).toEqual({
+      ...appearanceDefaults,
       theme: 'light',
       showCoordinates: true,
       showSquareCoordinates: false,
@@ -251,18 +260,44 @@ describe('createBrowserStorage resilience', () => {
     );
   });
 
-  it('defaults legacy Square Coords to off while preserving saved preferences', async () => {
+  it('fills missing Appearance and board preferences without replacing legacy preferences', async () => {
     const legacy = {
       theme: 'light',
-      showCoordinates: true,
+      showCoordinates: false,
       soundEnabled: false,
-      defaultBoardOrientation: 'black',
     };
     localStorage.setItem(PREFERENCES_STORAGE_KEY, JSON.stringify(legacy));
 
     expect(await createBrowserStorage().getPreferences()).toEqual({
       ...legacy,
+      ...appearanceDefaults,
       showSquareCoordinates: false,
+      defaultBoardOrientation: 'white',
+    });
+  });
+
+  it('discards invalid Appearance fields while retaining valid stored preferences', async () => {
+    const valid = {
+      theme: 'light',
+      showCoordinates: false,
+      showSquareCoordinates: true,
+      soundEnabled: false,
+      defaultBoardOrientation: 'black',
+    };
+    localStorage.setItem(
+      PREFERENCES_STORAGE_KEY,
+      JSON.stringify({
+        ...valid,
+        appTheme: 'unknown',
+        boardTheme: 'neon',
+        pieceSet: 42,
+        sidebarCollapsed: 'yes',
+      }),
+    );
+
+    expect(await createBrowserStorage().getPreferences()).toEqual({
+      ...valid,
+      ...appearanceDefaults,
     });
   });
 
@@ -299,6 +334,7 @@ describe('createBrowserStorage resilience', () => {
     const storage = createBrowserStorage({ dbName: `magnum-corrupt-${crypto.randomUUID()}` });
 
     expect(await storage.getPreferences()).toEqual({
+      ...appearanceDefaults,
       theme: 'dark',
       showCoordinates: true,
       showSquareCoordinates: false,

@@ -1,19 +1,20 @@
 import { useEffect } from 'react';
 import type { Key } from 'chessground/types';
 import type { BoardOrientation, PromotionPiece, Side } from '../../domain';
+import { CgPiece } from './MiniBoard';
 
 interface PromotionOption {
   piece: PromotionPiece;
   label: string;
-  whiteGlyph: string;
-  blackGlyph: string;
+  /** Chessground piece class, styled by the active Piece Set. */
+  role: 'queen' | 'rook' | 'bishop' | 'knight';
 }
 
 const PROMOTION_OPTIONS: PromotionOption[] = [
-  { piece: 'q', label: 'Queen', whiteGlyph: '♕', blackGlyph: '♛' },
-  { piece: 'r', label: 'Rook', whiteGlyph: '♖', blackGlyph: '♜' },
-  { piece: 'b', label: 'Bishop', whiteGlyph: '♗', blackGlyph: '♝' },
-  { piece: 'n', label: 'Knight', whiteGlyph: '♘', blackGlyph: '♞' },
+  { piece: 'q', label: 'Queen', role: 'queen' },
+  { piece: 'r', label: 'Rook', role: 'rook' },
+  { piece: 'b', label: 'Bishop', role: 'bishop' },
+  { piece: 'n', label: 'Knight', role: 'knight' },
 ];
 
 const FILES = ['a', 'b', 'c', 'd', 'e', 'f', 'g', 'h'];
@@ -63,6 +64,7 @@ export function PromotionPicker({
     >
       <div
         className="promotion-column"
+        data-color={color}
         style={{
           left: `${columnIndex * 12.5}%`,
           top: fromTop ? '0%' : '50%',
@@ -77,7 +79,7 @@ export function PromotionPicker({
             aria-label={`Promote to ${opt.label}`}
             onClick={() => onSelect(opt.piece)}
           >
-            <span aria-hidden="true">{color === 'white' ? opt.whiteGlyph : opt.blackGlyph}</span>
+            <CgPiece hostClassName="cg-wrap promotion-piece" className={`${opt.role} ${color}`} />
           </button>
         ))}
       </div>

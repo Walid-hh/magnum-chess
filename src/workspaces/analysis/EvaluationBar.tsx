@@ -33,7 +33,12 @@ export function EvaluationBar({ score, sideToMove, orientation }: EvaluationBarP
       title={description}
     >
       <div className="eval-bar-fill" style={{ height: `${percent}%` }} />
-      <span className="eval-bar-label" data-side={whiteAhead ? 'white' : 'black'}>
+      <span
+        className="eval-bar-label"
+        data-side={whiteAhead ? 'white' : 'black'}
+        // Scores past ±99.99 pawns need a smaller type size to stay inside the bar.
+        data-long={label.length > 6 ? 'true' : undefined}
+      >
         {label}
       </span>
     </div>

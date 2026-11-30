@@ -54,12 +54,12 @@ function RetryDrillLauncher({
   }
   return (
     <div className="flex flex-wrap items-center gap-2">
-      <div className="flex flex-wrap gap-2" role="group" aria-label="Retry Drill side">
+      <div className="segmented" role="group" aria-label="Retry Drill side">
         {options.map((option) => (
           <button
             key={option}
             type="button"
-            className="quiet-btn"
+            className="segmented-btn"
             aria-pressed={side === option}
             onClick={() => setChosen(option)}
           >
@@ -119,7 +119,7 @@ export function GameReviewPanel({
         </div>
         <div className="flex flex-wrap gap-2">
           {running ? (
-            <button type="button" className="quiet-btn" onClick={controller.cancel}>
+            <button type="button" className="secondary-btn" onClick={controller.cancel}>
               <Square size={14} aria-hidden="true" />
               <span>Cancel</span>
             </button>
@@ -132,7 +132,7 @@ export function GameReviewPanel({
           {review && !running && (
             <button
               type="button"
-              className="quiet-btn"
+              className="secondary-btn"
               aria-label="Close Game Review"
               onClick={controller.close}
             >
@@ -159,7 +159,7 @@ export function GameReviewPanel({
       )}
 
       {error && (
-        <p role="alert" className="text-sm text-[var(--bad)]">
+        <p role="alert" className="feedback tone-text text-sm" data-tone="danger">
           {error}
         </p>
       )}

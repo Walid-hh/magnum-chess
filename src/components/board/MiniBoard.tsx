@@ -31,8 +31,17 @@ function parsePlacement(fen: string): Array<Array<string | null>> {
   });
 }
 
-/** Mounts a Chessground `<piece>` element via DOM so React does not warn on the non-standard tag. */
-function CgPiece({ className }: { className: string }) {
+/**
+ * Mounts a Chessground `<piece>` element via DOM so React does not warn on the non-standard tag.
+ * Under a `.cg-wrap` ancestor it is drawn with the active Piece Set.
+ */
+export function CgPiece({
+  className,
+  hostClassName,
+}: {
+  className: string;
+  hostClassName: string;
+}) {
   const hostRef = useRef<HTMLSpanElement>(null);
   useLayoutEffect(() => {
     const host = hostRef.current;
@@ -44,7 +53,7 @@ function CgPiece({ className }: { className: string }) {
     }
     pieceEl.className = className;
   }, [className]);
-  return <span ref={hostRef} className="mini-board-piece-host" aria-hidden="true" />;
+  return <span ref={hostRef} className={hostClassName} aria-hidden="true" />;
 }
 
 /**
@@ -72,6 +81,7 @@ export function MiniBoard({ fen, orientation, lastMove, ariaLabel }: MiniBoardPr
         >
           {piece && (
             <CgPiece
+              hostClassName="mini-board-piece-host"
               className={`${PIECE_ROLES[piece.toLowerCase()]} ${
                 piece === piece.toUpperCase() ? 'white' : 'black'
               }`}

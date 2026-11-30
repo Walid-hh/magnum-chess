@@ -142,15 +142,15 @@ export function OpeningsWorkspace() {
         </p>
       </div>
 
-      <section className="surface-card flex flex-wrap items-end gap-4" aria-label="Catalog filters">
-        <div className="grid gap-1.5">
+      <section className="surface-card filter-bar" aria-label="Catalog filters">
+        <div className="filter-field">
           <span className="eyebrow">Side</span>
-          <div className="flex gap-1.5" role="group" aria-label="Filter by side">
+          <div className="segmented" role="group" aria-label="Filter by side">
             {SIDE_OPTIONS.map((option) => (
               <button
                 key={option.value}
                 type="button"
-                className="quiet-btn"
+                className="segmented-btn"
                 aria-pressed={filter.side === option.value}
                 onClick={() => setFilter((prev) => ({ ...prev, side: option.value }))}
               >
@@ -160,10 +160,9 @@ export function OpeningsWorkspace() {
           </div>
         </div>
 
-        <label className="grid gap-1.5">
+        <label className="filter-field">
           <span className="eyebrow">Skill Level</span>
           <select
-            className="quiet-btn"
             value={filter.skillLevel}
             onChange={(event) =>
               setFilter((prev) => ({
@@ -183,7 +182,7 @@ export function OpeningsWorkspace() {
 
         <button
           type="button"
-          className="quiet-btn"
+          className="secondary-btn"
           aria-pressed={filter.bookmarkedOnly}
           onClick={() => setFilter((prev) => ({ ...prev, bookmarkedOnly: !prev.bookmarkedOnly }))}
         >
@@ -228,10 +227,10 @@ function CourseCard({ course, progress, onOpen, onToggleBookmark }: CourseCardPr
   const quizIds = new Set(course.quiz?.map((question) => question.id));
   const mastered = (progress?.masteredQuizQuestionIds ?? []).filter((id) => quizIds.has(id)).length;
   return (
-    <article className="surface-card grid content-between gap-3" aria-label={course.name}>
+    <article className="surface-card catalog-card" aria-label={course.name}>
       <div className="grid gap-3">
         {course.thumbnail && (
-          <figure className="course-thumbnail">
+          <figure className="course-thumbnail catalog-stage">
             <MiniBoard
               fen={course.thumbnail.fen}
               orientation={course.side}
@@ -241,7 +240,7 @@ function CourseCard({ course, progress, onOpen, onToggleBookmark }: CourseCardPr
             <figcaption>{course.thumbnail.caption}</figcaption>
           </figure>
         )}
-        <div className="flex items-start justify-between gap-2">
+        <div className="flex items-center justify-between gap-2">
           <CourseTags course={course} />
           <BookmarkButton
             courseName={course.name}
@@ -251,20 +250,25 @@ function CourseCard({ course, progress, onOpen, onToggleBookmark }: CourseCardPr
         </div>
         <h2 className="text-xl">{course.name}</h2>
         <p className="text-sm text-[var(--muted)]">{course.tagline}</p>
-        <p className="text-xs text-[var(--muted)]">
-          {learned} / {course.lines.length} Lines learned · {drilled} / {course.lines.length}{' '}
-          drilled · Model Game: {course.modelGame.title}
-        </p>
       </div>
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <button type="button" className="primary-btn" onClick={onOpen}>
+      <div className="catalog-footer">
+        <div className="catalog-progress">
+          <div className="progress-track" aria-hidden="true">
+            <div style={{ width: `${(100 * learned) / Math.max(1, course.lines.length)}%` }} />
+          </div>
+          <p>
+            {learned} / {course.lines.length} Lines learned · {drilled} / {course.lines.length}{' '}
+            drilled · Model Game: {course.modelGame.title}
+          </p>
+          {quizTotal > 0 && mastered > 0 && (
+            <span className="move-badge justify-self-start">
+              Quiz: {mastered} / {quizTotal}
+            </span>
+          )}
+        </div>
+        <button type="button" className="secondary-btn" onClick={onOpen}>
           Open Opening Course →
         </button>
-        {quizTotal > 0 && mastered > 0 && (
-          <span className="move-badge">
-            Quiz: {mastered} / {quizTotal}
-          </span>
-        )}
       </div>
     </article>
   );

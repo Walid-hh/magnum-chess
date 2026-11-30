@@ -34,7 +34,7 @@ export function RetryDrillPanel({ controller }: RetryDrillPanelProps) {
             Retry Drill
           </h2>
         </div>
-        <button type="button" className="quiet-btn" onClick={controller.exit}>
+        <button type="button" className="secondary-btn" onClick={controller.exit}>
           <LogOut size={15} aria-hidden="true" />
           <span>Exit Drill</span>
         </button>
@@ -63,20 +63,25 @@ export function RetryDrillPanel({ controller }: RetryDrillPanelProps) {
                   Stockfish is checking your move…
                 </p>
               ) : error ? (
-                <p role="alert" className="text-sm text-[var(--bad)]">
+                <p role="alert" className="feedback tone-text text-sm" data-tone="danger">
                   {error}
                 </p>
               ) : attempt ? (
-                <p role="status" className="retry-feedback text-sm" data-verdict={attempt.verdict}>
+                <p
+                  role="status"
+                  className="feedback tone-text text-sm font-semibold"
+                  data-tone={attempt.verdict === 'accepted' ? 'success' : 'danger'}
+                  data-verdict={attempt.verdict}
+                >
                   {attempt.message}
                 </p>
               ) : state.revealed && moment.bestMoveSan ? (
-                <p role="status" className="text-sm">
+                <p role="status" className="feedback text-sm" data-tone="hint">
                   The best move was <strong>{moment.bestMoveSan}</strong>. Play it on the board or
                   move on.
                 </p>
               ) : state.hintLevel > 0 ? (
-                <p role="status" className="text-sm text-[var(--muted)]">
+                <p role="status" className="feedback tone-text text-sm" data-tone="hint">
                   {state.hintLevel === 1
                     ? 'Hint: the highlighted piece has the strong move.'
                     : 'Hint: follow the arrow.'}
@@ -90,14 +95,14 @@ export function RetryDrillPanel({ controller }: RetryDrillPanelProps) {
 
             <div className="flex flex-wrap gap-2" role="group" aria-label="Retry Drill controls">
               {attempt && attempt.verdict !== 'accepted' && (
-                <button type="button" className="quiet-btn" onClick={controller.retry}>
+                <button type="button" className="secondary-btn" onClick={controller.retry}>
                   <RotateCcw size={15} aria-hidden="true" />
                   <span>Retry</span>
                 </button>
               )}
               <button
                 type="button"
-                className="quiet-btn"
+                className="secondary-btn hint-btn"
                 disabled={solved || state.hintLevel >= 2 || !moment.bestMoveUci}
                 onClick={controller.hint}
               >
@@ -106,7 +111,7 @@ export function RetryDrillPanel({ controller }: RetryDrillPanelProps) {
               </button>
               <button
                 type="button"
-                className="quiet-btn"
+                className="secondary-btn"
                 disabled={solved || state.revealed || !moment.bestMoveSan}
                 onClick={controller.reveal}
               >
@@ -115,7 +120,7 @@ export function RetryDrillPanel({ controller }: RetryDrillPanelProps) {
               </button>
               <button
                 type="button"
-                className={solved ? 'primary-btn' : 'quiet-btn'}
+                className={solved ? 'primary-btn' : 'secondary-btn'}
                 disabled={pendingFen !== null}
                 onClick={controller.next}
               >

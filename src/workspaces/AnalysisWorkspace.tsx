@@ -811,12 +811,12 @@ export function AnalysisWorkspace({
           Load a game
         </h2>
       </div>
-      <div className="flex flex-wrap gap-2" role="tablist" aria-label="Game source">
+      <div className="ref-tabs ref-tabs-inline" role="tablist" aria-label="Game source">
         <button
           type="button"
           role="tab"
           id="loader-tab-paste"
-          className="quiet-btn"
+          className="ref-tab"
           aria-selected={loaderTab === 'paste'}
           aria-controls="loader-panel-paste"
           onClick={() => setLoaderTab('paste')}
@@ -828,7 +828,7 @@ export function AnalysisWorkspace({
           type="button"
           role="tab"
           id="loader-tab-import"
-          className="quiet-btn"
+          className="ref-tab"
           aria-selected={loaderTab === 'import'}
           aria-controls="loader-panel-import"
           onClick={() => setLoaderTab('import')}
@@ -861,12 +861,17 @@ export function AnalysisWorkspace({
           />
         </label>
         {inputError && (
-          <p id="analysis-input-error" role="alert" className="text-sm text-[var(--bad)]">
+          <p
+            id="analysis-input-error"
+            role="alert"
+            className="feedback tone-text text-sm"
+            data-tone="danger"
+          >
             {inputError}
           </p>
         )}
         {!inputError && loadedLabel && (
-          <p role="status" className="text-sm text-[var(--good)]">
+          <p role="status" className="feedback tone-text text-sm" data-tone="success">
             {loadedLabel}
           </p>
         )}
@@ -885,12 +890,12 @@ export function AnalysisWorkspace({
       >
         <GameImportPanel adapter={gameImportAdapter} onSelectGame={handleImportGame} />
         {!inputError && loadedLabel && (
-          <p role="status" className="mt-3 text-sm text-[var(--good)]">
+          <p role="status" className="feedback tone-text mt-3 text-sm" data-tone="success">
             {loadedLabel}
           </p>
         )}
         {inputError && (
-          <p role="alert" className="mt-3 text-sm text-[var(--bad)]">
+          <p role="alert" className="feedback tone-text mt-3 text-sm" data-tone="danger">
             {inputError}
           </p>
         )}
@@ -910,7 +915,7 @@ export function AnalysisWorkspace({
         <div className="flex flex-wrap gap-2">
           <button
             type="button"
-            className="quiet-btn"
+            className="secondary-btn"
             aria-pressed={engineEnabled}
             disabled={!engine}
             onClick={handleToggleEngine}
@@ -920,7 +925,7 @@ export function AnalysisWorkspace({
           </button>
           <button
             type="button"
-            className="quiet-btn"
+            className="secondary-btn"
             aria-pressed={showBestMove}
             onClick={() => setShowBestMove((on) => !on)}
           >
@@ -975,11 +980,11 @@ export function AnalysisWorkspace({
           </h2>
         </div>
         <div className="flex flex-wrap gap-2">
-          <button type="button" className="quiet-btn" onClick={handleSpar}>
+          <button type="button" className="secondary-btn" onClick={handleSpar}>
             <Swords size={15} aria-hidden="true" />
             <span>Spar vs. Bot</span>
           </button>
-          <button type="button" className="quiet-btn" onClick={handleReset}>
+          <button type="button" className="secondary-btn" onClick={handleReset}>
             <RotateCcw size={15} aria-hidden="true" />
             <span>New board</span>
           </button>
@@ -989,7 +994,7 @@ export function AnalysisWorkspace({
       <div className="flex flex-wrap items-center gap-2">
         <button
           type="button"
-          className="quiet-btn"
+          className="secondary-btn"
           disabled={onMainLine}
           onClick={() => setAnalysis((prev) => returnToMainLine(prev))}
         >
@@ -1007,7 +1012,7 @@ export function AnalysisWorkspace({
 
       <div className="border-t border-[var(--line)] pt-3">
         <span className="eyebrow block">Current FEN</span>
-        <code className="mt-1 block break-all rounded bg-[var(--raised)] p-2 text-xs text-[var(--muted)]">
+        <code className="mt-1 block break-all rounded-[var(--control-radius)] border border-[var(--line)] bg-[var(--well)] px-3 py-2.5 font-mono text-xs text-[var(--muted)]">
           {fen}
         </code>
       </div>
@@ -1026,17 +1031,15 @@ export function AnalysisWorkspace({
     : [...analysisCards, { key: 'load', card: loadCard }];
 
   return (
-    <div className="grid gap-5">
-      <div className="grid gap-1.5">
-        <span className="eyebrow">Game Analysis &amp; Review</span>
-        <h1 className="text-3xl tracking-tight sm:text-4xl">Analysis</h1>
-        <p className="text-[var(--muted)]">
-          Paste a PGN or FEN, play moves on the board to explore side variations, and use the arrow
-          keys (← / → / ↑ / ↓) to step through the game.
+    <div className="grid gap-3.5">
+      <header className="workspace-head">
+        <h1>Analysis</h1>
+        <p className="workspace-head-meta">
+          Paste a PGN or FEN, explore side variations, and step through with ← / → / ↑ / ↓.
         </p>
-      </div>
+      </header>
 
-      <div className="grid items-start gap-6 lg:grid-cols-[minmax(0,600px)_minmax(0,1fr)]">
+      <div className="board-layout analysis-layout">
         <div className="analysis-board-row">
           <PlayerBar
             key={topSide}

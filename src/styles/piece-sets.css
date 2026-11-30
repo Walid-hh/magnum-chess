@@ -1,0 +1,103 @@
+/* Piece Sets, selected by `data-piece-set` on <html>. Classic (cburnett) is imported by board.css and
+   needs no rules here; these selectors outrank it whatever the import order. Every SVG is bundled
+   from src/assets/pieces, so switching sets makes no external request. */
+
+/* Atelier: Merida-inspired tournament silhouettes. */
+
+:root[data-piece-set='atelier'] .cg-wrap piece.king.white {
+  background-image: url('../assets/pieces/atelier/wK.svg');
+}
+
+:root[data-piece-set='atelier'] .cg-wrap piece.queen.white {
+  background-image: url('../assets/pieces/atelier/wQ.svg');
+}
+
+:root[data-piece-set='atelier'] .cg-wrap piece.rook.white {
+  background-image: url('../assets/pieces/atelier/wR.svg');
+}
+
+:root[data-piece-set='atelier'] .cg-wrap piece.bishop.white {
+  background-image: url('../assets/pieces/atelier/wB.svg');
+}
+
+:root[data-piece-set='atelier'] .cg-wrap piece.knight.white {
+  background-image: url('../assets/pieces/atelier/wN.svg');
+}
+
+:root[data-piece-set='atelier'] .cg-wrap piece.pawn.white {
+  background-image: url('../assets/pieces/atelier/wP.svg');
+}
+
+:root[data-piece-set='atelier'] .cg-wrap piece.king.black {
+  background-image: url('../assets/pieces/atelier/bK.svg');
+}
+
+:root[data-piece-set='atelier'] .cg-wrap piece.queen.black {
+  background-image: url('../assets/pieces/atelier/bQ.svg');
+}
+
+:root[data-piece-set='atelier'] .cg-wrap piece.rook.black {
+  background-image: url('../assets/pieces/atelier/bR.svg');
+}
+
+:root[data-piece-set='atelier'] .cg-wrap piece.bishop.black {
+  background-image: url('../assets/pieces/atelier/bB.svg');
+}
+
+:root[data-piece-set='atelier'] .cg-wrap piece.knight.black {
+  background-image: url('../assets/pieces/atelier/bN.svg');
+}
+
+:root[data-piece-set='atelier'] .cg-wrap piece.pawn.black {
+  background-image: url('../assets/pieces/atelier/bP.svg');
+}
+
+/* Modern: Alpha-inspired geometric silhouettes. */
+
+:root[data-piece-set='modern'] .cg-wrap piece.king.white {
+  background-image: url('../assets/pieces/modern/wK.svg');
+}
+
+:root[data-piece-set='modern'] .cg-wrap piece.queen.white {
+  background-image: url('../assets/pieces/modern/wQ.svg');
+}
+
+:root[data-piece-set='modern'] .cg-wrap piece.rook.white {
+  background-image: url('../assets/pieces/modern/wR.svg');
+}
+
+:root[data-piece-set='modern'] .cg-wrap piece.bishop.white {
+  background-image: url('../assets/pieces/modern/wB.svg');
+}
+
+:root[data-piece-set='modern'] .cg-wrap piece.knight.white {
+  background-image: url('../assets/pieces/modern/wN.svg');
+}
+
+:root[data-piece-set='modern'] .cg-wrap piece.pawn.white {
+  background-image: url('../assets/pieces/modern/wP.svg');
+}
+
+:root[data-piece-set='modern'] .cg-wrap piece.king.black {
+  background-image: url('../assets/pieces/modern/bK.svg');
+}
+
+:root[data-piece-set='modern'] .cg-wrap piece.queen.black {
+  background-image: url('../assets/pieces/modern/bQ.svg');
+}
+
+:root[data-piece-set='modern'] .cg-wrap piece.rook.black {
+  background-image: url('../assets/pieces/modern/bR.svg');
+}
+
+:root[data-piece-set='modern'] .cg-wrap piece.bishop.black {
+  background-image: url('../assets/pieces/modern/bB.svg');
+}
+
+:root[data-piece-set='modern'] .cg-wrap piece.knight.black {
+  background-image: url('../assets/pieces/modern/bN.svg');
+}
+
+:root[data-piece-set='modern'] .cg-wrap piece.pawn.black {
+  background-image: url('../assets/pieces/modern/bP.svg');
+}

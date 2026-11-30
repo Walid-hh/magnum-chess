@@ -108,18 +108,25 @@ export function BotsWorkspace({
   };
 
   return (
-    <div className="grid gap-5">
-      <div className="grid gap-1.5">
-        <span className="eyebrow">Engine Sparring</span>
-        <h1 className="text-3xl tracking-tight sm:text-4xl">Bots</h1>
-        <p className="text-[var(--muted)]">
-          Spar against Stockfish-powered Bots across Beginner, Intermediate, and Advanced Skill
-          Levels.
-        </p>
-      </div>
+    <div className={game.session ? 'grid gap-3.5' : 'grid gap-5'}>
+      {game.session ? (
+        <header className="workspace-head">
+          <h1>Bots</h1>
+          <p className="workspace-head-meta">Sparring vs. {game.session.bot.name}</p>
+        </header>
+      ) : (
+        <div className="grid gap-1.5">
+          <span className="eyebrow">Engine Sparring</span>
+          <h1 className="text-3xl tracking-tight sm:text-4xl">Bots</h1>
+          <p className="text-[var(--muted)]">
+            Spar against Stockfish-powered Bots across Beginner, Intermediate, and Advanced Skill
+            Levels.
+          </p>
+        </div>
+      )}
 
       {engineChecked && !engine && (
-        <p role="alert" className="text-sm text-[var(--bad)]">
+        <p role="alert" className="feedback tone-text text-sm" data-tone="danger">
           Stockfish is unavailable in this browser (Web Workers or WebAssembly are missing), so Bots
           cannot play.
         </p>
@@ -137,7 +144,7 @@ export function BotsWorkspace({
         <div className="grid gap-4">
           {sparring && (
             <section
-              className="surface-card flex flex-wrap items-center justify-between gap-3 border-[var(--gold)]"
+              className="feedback flex flex-wrap items-center justify-between gap-3"
               aria-label="Sparring position"
             >
               <div className="grid gap-1">
@@ -149,7 +156,7 @@ export function BotsWorkspace({
               </div>
               <button
                 type="button"
-                className="quiet-btn"
+                className="secondary-btn"
                 aria-label="Clear sparring position"
                 onClick={() => setSparring(null)}
               >
@@ -162,19 +169,21 @@ export function BotsWorkspace({
           <BotSelector selectedId={selectedBotId} onSelect={setSelectedBotId} />
 
           <section className="surface-card flex flex-wrap items-center justify-between gap-3">
-            <div className="flex flex-wrap items-center gap-2" role="group" aria-label="Play as">
+            <div className="filter-field">
               <span className="text-sm text-[var(--muted)]">Play as</span>
-              {SIDE_OPTIONS.map((option) => (
-                <button
-                  key={option.value}
-                  type="button"
-                  className="quiet-btn"
-                  aria-pressed={side === option.value}
-                  onClick={() => setSide(option.value)}
-                >
-                  {option.label}
-                </button>
-              ))}
+              <div className="segmented" role="group" aria-label="Play as">
+                {SIDE_OPTIONS.map((option) => (
+                  <button
+                    key={option.value}
+                    type="button"
+                    className="segmented-btn"
+                    aria-pressed={side === option.value}
+                    onClick={() => setSide(option.value)}
+                  >
+                    {option.label}
+                  </button>
+                ))}
+              </div>
             </div>
             <button type="button" className="primary-btn" disabled={!engine} onClick={startMatch}>
               <Play size={15} aria-hidden="true" />
@@ -182,7 +191,7 @@ export function BotsWorkspace({
             </button>
           </section>
           {game.error && (
-            <p role="alert" className="text-sm text-[var(--bad)]">
+            <p role="alert" className="feedback tone-text text-sm" data-tone="danger">
               {game.error}
             </p>
           )}

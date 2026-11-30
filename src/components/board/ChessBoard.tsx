@@ -152,13 +152,23 @@ export function ChessBoard({
       });
     }
     for (const hl of highlights) {
-      shapes.push({
-        orig: hl.square,
-        brush: hl.brush ?? 'yellow',
-      });
+      // Amber highlights are drawn as square classes instead (see `amberSquares`).
+      if (hl.brush && hl.brush !== 'yellow') {
+        shapes.push({ orig: hl.square, brush: hl.brush });
+      }
     }
     return shapes;
   }, [arrows, highlights]);
+
+  const amberSquares = useMemo(
+    () =>
+      new Map<Key, string>(
+        highlights
+          .filter((hl) => !hl.brush || hl.brush === 'yellow')
+          .map((hl) => [hl.square, 'hint-square']),
+      ),
+    [highlights],
+  );
 
   /** Puts Chessground back on the current position after a move that does not stand. */
   const resetPosition = useCallback(() => {
@@ -227,6 +237,9 @@ export function ChessBoard({
       check: inCheck,
       lastMove,
       coordinates: showCoordinates,
+      highlight: {
+        custom: amberSquares,
+      },
       animation: {
         enabled: true,
         duration: 180,
@@ -255,6 +268,7 @@ export function ChessBoard({
     };
   }, [
     allowedColor,
+    amberSquares,
     autoShapes,
     dests,
     fen,

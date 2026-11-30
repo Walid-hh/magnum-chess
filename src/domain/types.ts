@@ -1,4 +1,5 @@
 import type { Key } from 'chessground/types';
+import type { AppThemeId, BoardThemeId, PieceSetId } from './appearance';
 
 export const WORKSPACE_IDS = [
   'training-hub',
@@ -50,7 +51,14 @@ export interface BoardSquareHighlight {
 }
 
 export interface UserPreferences {
+  /** Color Mode of the active App Theme. */
   theme: ThemeMode;
+  appTheme: AppThemeId;
+  /** Explicit Board Theme override; `null` follows the App Theme's default Board Theme. */
+  boardTheme: BoardThemeId | null;
+  pieceSet: PieceSetId;
+  /** Explicit desktop rail choice; `null` lets the viewport width decide. */
+  sidebarCollapsed: boolean | null;
   showCoordinates: boolean;
   /** Per-square algebraic labels on the board, independent of `showCoordinates`. */
   showSquareCoordinates: boolean;
@@ -60,6 +68,10 @@ export interface UserPreferences {
 
 export const DEFAULT_USER_PREFERENCES: UserPreferences = {
   theme: 'dark',
+  appTheme: 'atelier-indigo',
+  boardTheme: null,
+  pieceSet: 'classic',
+  sidebarCollapsed: null,
   showCoordinates: true,
   showSquareCoordinates: false,
   soundEnabled: true,

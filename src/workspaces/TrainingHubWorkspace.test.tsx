@@ -74,6 +74,15 @@ describe('Training Hub workspace', () => {
     expect(within(review).getByRole('button', { name: /Retry Drill/ })).toHaveTextContent('2 left');
   });
 
+  it('hides the decorative Knight and Pawn artwork from assistive technology', async () => {
+    render(<TrainingHubWorkspace />);
+
+    expect(await screen.findByTestId('training-hub-artwork')).toHaveAttribute(
+      'aria-hidden',
+      'true',
+    );
+  });
+
   it('shows learned patterns and completed drills and quick-launches a bookmarked Checkmate Pattern', async () => {
     const { checkmateCatalog } = await import('../checkmates');
     const pattern = checkmateCatalog.get('back-rank-mate')!;

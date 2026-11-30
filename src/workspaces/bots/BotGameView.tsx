@@ -50,7 +50,10 @@ function MoveList({ session }: { session: BotSessionState }) {
     return <p className="text-sm text-[var(--muted)]">No moves yet.</p>;
   }
   return (
-    <ol className="grid max-h-64 gap-1 overflow-y-auto text-sm" aria-label="Move list">
+    <ol
+      className="feedback grid max-h-64 gap-1 overflow-y-auto font-mono text-[13px]"
+      aria-label="Move list"
+    >
       {rows.map((row) => (
         <li key={row.number} className="grid grid-cols-[3rem_1fr_1fr] gap-2">
           <span className="text-[var(--muted)]">{row.number}.</span> <span>{row.white ?? '…'}</span>{' '}
@@ -145,9 +148,17 @@ export function BotGameView({
       : game.thinking
         ? `${session.bot.name} is thinking…`
         : 'Your move.';
+  const winner = session.result?.winner;
+  const statusTone = game.error
+    ? 'danger'
+    : gameOver && winner
+      ? winner === session.playerSide
+        ? 'success'
+        : 'danger'
+      : 'neutral';
 
   return (
-    <div className="grid items-start gap-6 lg:grid-cols-[minmax(0,600px)_minmax(0,1fr)]">
+    <div className="board-layout">
       <ChessBoard
         fen={fen}
         orientation={orientation}
@@ -192,16 +203,15 @@ export function BotGameView({
           )}
           <p
             role="status"
-            className={`flex items-center gap-2 text-sm ${
-              game.error ? 'text-[var(--bad)]' : gameOver ? 'text-[var(--good)]' : ''
-            }`}
+            className="feedback flex items-center gap-2 text-sm font-semibold"
+            data-tone={statusTone}
           >
             {game.thinking && <Loader2 size={14} className="animate-spin" aria-hidden="true" />}
-            {status}
+            <span className="feedback-title">{status}</span>
           </p>
           {game.error && !gameOver && (
             <div>
-              <button type="button" className="quiet-btn" onClick={game.retryBotMove}>
+              <button type="button" className="secondary-btn" onClick={game.retryBotMove}>
                 <RefreshCw size={15} aria-hidden="true" />
                 <span>Retry Bot move</span>
               </button>
@@ -211,7 +221,7 @@ export function BotGameView({
           <div className="flex flex-wrap gap-2" role="group" aria-label="Game controls">
             <button
               type="button"
-              className="quiet-btn"
+              className="secondary-btn"
               disabled={!canTakeBack(session)}
               onClick={game.takeBack}
             >
@@ -220,7 +230,7 @@ export function BotGameView({
             </button>
             <button
               type="button"
-              className="quiet-btn"
+              className="secondary-btn hint-btn"
               disabled={!playerTurn || !hintsAvailable || game.hintPending}
               onClick={() => {
                 // Snap back to the live position so the hint arrow is visible immediately.
@@ -231,17 +241,22 @@ export function BotGameView({
               <Lightbulb size={15} aria-hidden="true" />
               <span>Hint</span>
             </button>
-            <button type="button" className="quiet-btn" disabled={gameOver} onClick={game.resign}>
+            <button
+              type="button"
+              className="secondary-btn"
+              disabled={gameOver}
+              onClick={game.resign}
+            >
               <Flag size={15} aria-hidden="true" />
               <span>Resign</span>
             </button>
-            <button type="button" className="quiet-btn" onClick={game.rematch}>
+            <button type="button" className="secondary-btn" onClick={game.rematch}>
               <Repeat size={15} aria-hidden="true" />
               <span>Rematch</span>
             </button>
             <button
               type="button"
-              className="quiet-btn"
+              className="secondary-btn"
               onClick={() => {
                 setReview(null);
                 onNewBot();
@@ -254,7 +269,7 @@ export function BotGameView({
           <div>
             <button
               type="button"
-              className={gameOver ? 'primary-btn' : 'quiet-btn'}
+              className={gameOver ? 'primary-btn' : 'secondary-btn'}
               onClick={onAnalyze}
             >
               <LineChart size={15} aria-hidden="true" />

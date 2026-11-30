@@ -1,5 +1,16 @@
 import { useCallback, useEffect, useState, type ReactNode } from 'react';
-import { ArrowRight, Bookmark, Play, RotateCcw } from 'lucide-react';
+import {
+  ArrowRight,
+  BookOpen,
+  Bookmark,
+  Bot,
+  Crown,
+  History,
+  Play,
+  Puzzle,
+  RotateCcw,
+  type LucideIcon,
+} from 'lucide-react';
 import { STARTING_FEN, type CrossModeHandoff, type WorkspaceId } from '../domain';
 import {
   loadTrainingHubProgress,
@@ -11,6 +22,7 @@ import {
 } from '../hub';
 import type { CheckmatePatternsSummary } from '../hub/progressSummary';
 import type { BotProfile } from '../bots';
+import { TrainingHubArtwork } from '../components/hub/TrainingHubArtwork';
 import { getStorageRepository } from '../storage';
 import { useAppStore } from '../store/useAppStore';
 
@@ -73,38 +85,39 @@ export function TrainingHubWorkspace() {
     [navigateWithHandoff, setWorkspace],
   );
 
-  return (
-    <div className="grid gap-6">
-      <div className="grid gap-2">
-        <span className="eyebrow">Magnum-Chess</span>
-        <h1 className="text-4xl tracking-tight sm:text-5xl">Training Hub</h1>
-        <p className="text-[var(--muted)]">
-          Local-first chess training. Your Game Reviews, Opening Courses, Checkmate Patterns, and
-          Puzzle stats stay on this device.
-        </p>
-      </div>
+  const nextCourse = progress?.openings.inProgress[0];
 
-      <section className="surface-card grid gap-4 sm:grid-cols-[1.2fr_auto] sm:items-center">
-        <div className="grid gap-2">
-          <span className="eyebrow">Analysis &amp; Interactive Board</span>
-          <h2 className="text-2xl sm:text-3xl">Explore positions with full board ergonomics</h2>
-          <p className="text-[var(--muted)]">
-            Load a PGN or FEN, import a public Chess.com or Lichess game, and run a Stockfish Game
-            Review.
+  return (
+    <div className="hub">
+      <header className="hub-hero">
+        <TrainingHubArtwork />
+        <div className="hub-hero-copy">
+          <h1 className="hub-title">Training Hub</h1>
+          <p className="hub-lede">
+            Study an Opening Course, solve Puzzles, or run a Game Review. Your progress stays on
+            this device.
           </p>
+          <div className="hub-actions">
+            <button type="button" className="primary-btn" onClick={() => launch('analysis')}>
+              <span>Open Analysis</span>
+              <ArrowRight size={16} aria-hidden="true" />
+            </button>
+            {nextCourse && (
+              <button
+                type="button"
+                className="secondary-btn"
+                onClick={() => launch('openings', { courseId: nextCourse.courseId })}
+              >
+                <Play size={15} aria-hidden="true" />
+                <span>Continue {nextCourse.name}</span>
+              </button>
+            )}
+          </div>
         </div>
-        <button
-          type="button"
-          className="primary-btn self-start sm:self-center"
-          onClick={() => launch('analysis')}
-        >
-          <span>Open Analysis</span>
-          <ArrowRight size={16} aria-hidden="true" />
-        </button>
-      </section>
+      </header>
 
       {progress ? (
-        <div className="grid gap-4 lg:grid-cols-2">
+        <div className="hub-grid">
           <OpeningCoursesCard summary={progress.openings} launch={launch} />
           <CheckmatePatternsCard summary={progress.checkmates} launch={launch} />
           <PuzzlesCard summary={progress.puzzles} launch={launch} />
@@ -112,7 +125,7 @@ export function TrainingHubWorkspace() {
           <BotsCard bots={progress.bots} launch={launch} />
         </div>
       ) : (
-        <p className="text-sm text-[var(--muted)]" role="status">
+        <p className="hub-note" role="status">
           {loadFailed
             ? 'Your local progress could not be loaded. Training still works; progress may not be saved.'
             : 'Loading your local progress…'}
@@ -122,10 +135,25 @@ export function TrainingHubWorkspace() {
   );
 }
 
-function HubCard({ label, children }: { label: string; children: ReactNode }) {
+function HubCard({
+  label,
+  icon: Icon,
+  wide = false,
+  children,
+}: {
+  label: string;
+  icon: LucideIcon;
+  wide?: boolean;
+  children: ReactNode;
+}) {
   return (
-    <section className="surface-card grid content-start gap-3" aria-label={label}>
-      <span className="eyebrow">{label}</span>
+    <section className={wide ? 'hub-card hub-card-wide' : 'hub-card'} aria-label={label}>
+      <div className="hub-card-head">
+        <span className="hub-tile" aria-hidden="true">
+          <Icon size={17} />
+        </span>
+        <h2>{label}</h2>
+      </div>
       {children}
     </section>
   );
@@ -133,10 +161,29 @@ function HubCard({ label, children }: { label: string; children: ReactNode }) {
 
 function Metric({ label, value }: { label: string; value: ReactNode }) {
   return (
-    <div className="grid gap-0.5">
-      <dt className="text-xs text-[var(--muted)]">{label}</dt>
-      <dd className="m-0 font-serif text-2xl text-[var(--gold)]">{value}</dd>
+    <div className="hub-metric">
+      <dt>{label}</dt>
+      <dd>{value}</dd>
     </div>
+  );
+}
+
+/** Decorative: the figures it draws are always written out next to it. */
+function ProgressBar({ done, total }: { done: number; total: number }) {
+  const percent = total > 0 ? Math.min(100, (done / total) * 100) : 0;
+  return (
+    <span className="hub-meter" aria-hidden="true">
+      <span style={{ width: `${percent}%` }} />
+    </span>
+  );
+}
+
+function BrowseButton({ label, onClick }: { label: string; onClick: () => void }) {
+  return (
+    <button type="button" className="ghost-btn hub-browse" onClick={onClick}>
+      <span>{label}</span>
+      <ArrowRight size={15} aria-hidden="true" />
+    </button>
   );
 }
 
@@ -152,35 +199,36 @@ function OpeningCoursesCard({
   const started = summary.learnedLines > 0 || summary.drilledLines > 0;
 
   return (
-    <HubCard label="Opening Courses">
+    <HubCard label="Opening Courses" icon={BookOpen}>
       {started ? (
-        <dl className="grid grid-cols-3 gap-3">
+        <dl className="hub-metrics">
           <Metric label="Lines learned" value={`${summary.learnedLines} / ${summary.totalLines}`} />
           <Metric label="Lines drilled" value={`${summary.drilledLines} / ${summary.totalLines}`} />
           <Metric label="Bookmarked" value={summary.bookmarked.length} />
         </dl>
       ) : (
-        <p className="text-sm text-[var(--muted)]">
+        <p className="hub-note">
           {summary.totalCourses} Opening Courses and {summary.totalLines} Lines are waiting. Study a
           Line in Learn Mode, then play it from memory in Drill Mode — your progress shows up here.
         </p>
       )}
 
       {summary.inProgress.length > 0 && (
-        <ul className="grid gap-2" aria-label="In-progress Opening Courses">
+        <ul className="hub-list" aria-label="In-progress Opening Courses">
           {summary.inProgress.slice(0, 3).map((course) => (
             <li key={course.courseId}>
               <button
                 type="button"
-                className="quiet-btn w-full justify-between"
+                className="secondary-btn hub-course"
                 aria-label={`Resume ${course.name}`}
                 onClick={() => openCourse(course)}
               >
-                <span className="font-semibold">{course.name}</span>
-                <span className="text-xs text-[var(--muted)]">
+                <span className="hub-name">{course.name}</span>
+                <span className="hub-detail">
                   {course.learnedLines}/{course.totalLines} learned · {course.drilledLines}/
                   {course.totalLines} drilled
                 </span>
+                <ProgressBar done={course.drilledLines} total={course.totalLines} />
               </button>
             </li>
           ))}
@@ -188,14 +236,14 @@ function OpeningCoursesCard({
       )}
 
       {summary.bookmarked.length > 0 && (
-        <div className="grid gap-1.5">
-          <span className="text-xs text-[var(--muted)]">Bookmarked</span>
-          <ul className="flex flex-wrap gap-1.5" aria-label="Bookmarked Opening Courses">
+        <div className="hub-group">
+          <span className="eyebrow">Bookmarked</span>
+          <ul className="hub-chips" aria-label="Bookmarked Opening Courses">
             {summary.bookmarked.map((course) => (
               <li key={course.courseId}>
                 <button
                   type="button"
-                  className="quiet-btn"
+                  className="secondary-btn hub-chip"
                   aria-label={`Open ${course.name}`}
                   onClick={() => openCourse(course)}
                 >
@@ -208,14 +256,7 @@ function OpeningCoursesCard({
         </div>
       )}
 
-      <button
-        type="button"
-        className="quiet-btn justify-self-start"
-        onClick={() => launch('openings')}
-      >
-        <span>Browse Opening Catalog</span>
-        <ArrowRight size={15} aria-hidden="true" />
-      </button>
+      <BrowseButton label="Browse Opening Catalog" onClick={() => launch('openings')} />
     </HubCard>
   );
 }
@@ -230,40 +271,40 @@ function CheckmatePatternsCard({
 }) {
   const started = summary.learnedPatterns > 0 || summary.completedDrills > 0;
   const metrics = [
-    { value: `${summary.learnedPatterns} / ${summary.totalPatterns}`, label: 'patterns learned' },
-    { value: `${summary.completedDrills} / ${summary.totalDrills}`, label: 'drills completed' },
+    { done: summary.learnedPatterns, total: summary.totalPatterns, label: 'patterns learned' },
+    { done: summary.completedDrills, total: summary.totalDrills, label: 'drills completed' },
   ];
 
   return (
-    <HubCard label="Checkmate Patterns">
+    <HubCard label="Checkmate Patterns" icon={Crown}>
       {' '}
       {started ? (
-        <ul className="grid grid-cols-2 gap-3" aria-label="Checkmate Pattern progress">
+        <ul className="hub-metrics hub-metrics-pair" aria-label="Checkmate Pattern progress">
           {metrics.map((metric) => (
-            <li
-              key={metric.label}
-              className="grid content-start gap-0.5 rounded-lg border border-[var(--line)] bg-[var(--raised)] p-3"
-            >
-              <span className="font-serif text-2xl text-[var(--gold)]">{metric.value}</span>{' '}
-              <span className="text-xs text-[var(--muted)]">{metric.label}</span>{' '}
+            <li key={metric.label} className="hub-metric">
+              <span className="hub-figure">
+                {metric.done} / {metric.total}
+              </span>{' '}
+              <span className="hub-detail">{metric.label}</span>{' '}
+              <ProgressBar done={metric.done} total={metric.total} />
             </li>
           ))}
         </ul>
       ) : (
-        <p className="text-sm text-[var(--muted)]">
+        <p className="hub-note">
           {summary.totalPatterns} Checkmate Patterns are waiting. Study one in Learn Mode, then find
           the finish in Drill Mode — your progress shows up here.
         </p>
       )}
       {summary.bookmarked.length > 0 && (
-        <div className="grid gap-1.5">
-          <span className="text-xs text-[var(--muted)]">Bookmarked</span>
-          <ul className="flex flex-wrap gap-1.5" aria-label="Bookmarked Checkmate Patterns">
+        <div className="hub-group">
+          <span className="eyebrow">Bookmarked</span>
+          <ul className="hub-chips" aria-label="Bookmarked Checkmate Patterns">
             {summary.bookmarked.map((pattern) => (
               <li key={pattern.patternId}>
                 <button
                   type="button"
-                  className="quiet-btn"
+                  className="secondary-btn hub-chip"
                   aria-label={`Open ${pattern.name}`}
                   onClick={() => launch('checkmates', { patternId: pattern.patternId })}
                 >
@@ -275,23 +316,16 @@ function CheckmatePatternsCard({
           </ul>
         </div>
       )}
-      <button
-        type="button"
-        className="quiet-btn justify-self-start"
-        onClick={() => launch('checkmates')}
-      >
-        <span>Browse Checkmate Catalog</span>
-        <ArrowRight size={15} aria-hidden="true" />
-      </button>
+      <BrowseButton label="Browse Checkmate Catalog" onClick={() => launch('checkmates')} />
     </HubCard>
   );
 }
 
 function PuzzlesCard({ summary, launch }: { summary: PuzzlesSummary; launch: Launch }) {
   return (
-    <HubCard label="Puzzles">
+    <HubCard label="Puzzles" icon={Puzzle}>
       {summary.attempted > 0 ? (
-        <dl className="grid grid-cols-3 gap-3">
+        <dl className="hub-metrics">
           <Metric label="Solved" value={summary.totalSolved} />
           <Metric label="Clean" value={summary.solvedClean} />
           <Metric label="Assisted" value={summary.solvedAssisted} />
@@ -303,16 +337,16 @@ function PuzzlesCard({ summary, launch }: { summary: PuzzlesSummary; launch: Lau
           <Metric label="Best streak" value={summary.bestStreak} />
         </dl>
       ) : (
-        <p className="text-sm text-[var(--muted)]">
+        <p className="hub-note">
           No Puzzles attempted yet. Pick a set below — the Hint Ladder is there if you get stuck.
         </p>
       )}
-      <ul className="flex flex-wrap gap-1.5" aria-label="Puzzle quick launch">
+      <ul className="hub-chips" aria-label="Puzzle quick launch">
         {summary.quickLaunches.map((item) => (
           <li key={item.id}>
             <button
               type="button"
-              className="quiet-btn"
+              className="secondary-btn hub-chip"
               aria-label={`Solve ${item.label} Puzzles`}
               onClick={() =>
                 launch('puzzles', {
@@ -322,7 +356,7 @@ function PuzzlesCard({ summary, launch }: { summary: PuzzlesSummary; launch: Lau
               }
             >
               <span>{item.label}</span>
-              <span className="text-xs text-[var(--muted)]">{item.count}</span>
+              <span className="hub-count">{item.count}</span>
             </button>
           </li>
         ))}
@@ -349,50 +383,37 @@ function RecentReviewsCard({
   launch: Launch;
 }) {
   return (
-    <HubCard label="Recent Game Reviews">
+    <HubCard label="Recent Game Reviews" icon={History} wide>
       {reviews.length === 0 ? (
         <>
-          <p className="text-sm text-[var(--muted)]">
+          <p className="hub-note">
             No Game Reviews yet. Load a PGN or import a Chess.com / Lichess game in Analysis, run a
             Game Review, and retrain your mistakes with a Retry Drill.
           </p>
-          <button
-            type="button"
-            className="quiet-btn justify-self-start"
-            onClick={() => launch('analysis')}
-          >
-            <span>Review a game</span>
-            <ArrowRight size={15} aria-hidden="true" />
-          </button>
+          <BrowseButton label="Review a game" onClick={() => launch('analysis')} />
         </>
       ) : (
-        <ul className="grid gap-2" aria-label="Recent Game Reviews">
+        <ul className="hub-reviews" aria-label="Recent Game Reviews">
           {reviews.map((review) => (
-            <li
-              key={review.id}
-              className="grid gap-2 rounded-lg border border-[var(--line)] p-3"
-              aria-label={review.title}
-            >
+            <li key={review.id} className="hub-review" aria-label={review.title}>
               <button
                 type="button"
-                className="grid gap-0.5 text-left"
+                className="hub-review-open"
                 aria-label={`Open Game Review ${review.title}`}
                 onClick={() => launch('analysis', { reviewId: review.id })}
               >
-                <span className="font-semibold">{review.title}</span>
-                {review.opening && (
-                  <span className="text-xs text-[var(--muted)]">{review.opening}</span>
-                )}
-                <span className="text-xs text-[var(--muted)]">
+                <span className="hub-name">{review.title}</span>
+                {review.opening && <span className="hub-detail">{review.opening}</span>}
+                <span className="hub-detail">
                   White {formatAccuracy(review.whiteAccuracy)} · Black{' '}
                   {formatAccuracy(review.blackAccuracy)}
                 </span>
-                <span className="text-xs text-[var(--muted)]">{mistakeSummary(review)}</span>
+                <span className="hub-detail">{mistakeSummary(review)}</span>
               </button>
               {review.retrySide ? (
                 <button
                   type="button"
-                  className="primary-btn justify-self-start"
+                  className="secondary-btn"
                   onClick={() =>
                     launch('analysis', {
                       reviewId: review.id,
@@ -404,9 +425,7 @@ function RecentReviewsCard({
                   <span>Retry Drill · {review.retryRemaining} left</span>
                 </button>
               ) : (
-                <span className="status-pill justify-self-start">
-                  No Retry Drill positions left
-                </span>
+                <span className="status-pill">No Retry Drill positions left</span>
               )}
             </li>
           ))}
@@ -418,34 +437,27 @@ function RecentReviewsCard({
 
 function BotsCard({ bots, launch }: { bots: BotProfile[]; launch: Launch }) {
   return (
-    <HubCard label="Quick-Launch Bots">
-      <p className="text-sm text-[var(--muted)]">
-        Spar a full game against a Bot at your Skill Level.
-      </p>
-      <ul className="grid gap-2" aria-label="Quick-launch Bots">
+    <HubCard label="Quick-Launch Bots" icon={Bot} wide>
+      <p className="hub-note">Spar a full game against a Bot at your Skill Level.</p>
+      <ul className="hub-bots" aria-label="Quick-launch Bots">
         {bots.map((bot) => (
           <li key={bot.id}>
             <button
               type="button"
-              className="quiet-btn w-full justify-between"
+              className="secondary-btn hub-bot"
               aria-label={`Play ${bot.name}`}
               onClick={() => launch('bots', { botId: bot.id })}
             >
-              <span className="flex items-center gap-2">
-                <Play size={14} aria-hidden="true" />
-                <span className="font-semibold">{bot.name}</span>
-              </span>
-              <span className="text-xs text-[var(--muted)]">
+              <Bot size={20} aria-hidden="true" />
+              <span className="hub-name">{bot.name}</span>
+              <span className="hub-detail">
                 {bot.skillLevel} · ~{bot.rating}
               </span>
             </button>
           </li>
         ))}
       </ul>
-      <button type="button" className="quiet-btn justify-self-start" onClick={() => launch('bots')}>
-        <span>All Bots</span>
-        <ArrowRight size={15} aria-hidden="true" />
-      </button>
+      <BrowseButton label="All Bots" onClick={() => launch('bots')} />
     </HubCard>
   );
 }

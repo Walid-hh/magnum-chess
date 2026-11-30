@@ -1,19 +1,47 @@
 <!doctype html>
-<html lang="en" data-theme="dark">
+<html
+  lang="en"
+  data-theme="dark"
+  data-app-theme="atelier-indigo"
+  data-board-theme="walnut"
+  data-piece-set="classic"
+>
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <link
+      rel="icon"
+      type="image/svg+xml"
+      href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%231a1916'/%3E%3Cpath fill='%237756f2' d='M9 26h14v-2.2H9V26Zm1.4-3.6h11.2c-.3-2.6-1.9-4.5-3.4-5.7 1.3-1.4 3.4-1.2 4.8-.6l1.3-2.9-3.9-3.2c-.8-1.4-1.9-2.8-3.6-3.7l.4-2.1-2.2 1.4c-2.6.9-5.2 3.3-5.2 7.5 0 3.1 1.7 5.5 2.4 6.9-.6.8-1.3 1.5-1.8 2.4Z'/%3E%3C/svg%3E"
+    />
     <title>Magnum-Chess</title>
     <script>
+      // Pre-paint Appearance, so reloads never flash the defaults.
+      // IDs and default pairings mirror src/domain/appearance.ts.
       (function () {
         try {
-          var raw = localStorage.getItem('magnum-chess:preferences:v1');
-          if (raw) {
-            var parsed = JSON.parse(raw);
-            if (parsed && (parsed.theme === 'light' || parsed.theme === 'dark')) {
-              document.documentElement.dataset.theme = parsed.theme;
-            }
-          }
+          var parsed = JSON.parse(localStorage.getItem('magnum-chess:preferences:v1'));
+          if (!parsed || typeof parsed !== 'object') return;
+          // App Theme -> default Board Theme
+          var pairings = {
+            'atelier-indigo': 'walnut',
+            'atelier-brass': 'walnut',
+            'obsidian-slate': 'slate-blue',
+            'tournament-club': 'tournament-green',
+          };
+          var pick = function (value, allowed, fallback) {
+            return allowed.indexOf(value) === -1 ? fallback : value;
+          };
+          var appTheme = pick(parsed.appTheme, Object.keys(pairings), 'atelier-indigo');
+          var data = document.documentElement.dataset;
+          data.theme = pick(parsed.theme, ['dark', 'light'], 'dark');
+          data.appTheme = appTheme;
+          data.boardTheme = pick(
+            parsed.boardTheme,
+            ['walnut', 'royal-plum', 'tournament-green', 'slate-blue', 'charcoal-marble'],
+            pairings[appTheme],
+          );
+          data.pieceSet = pick(parsed.pieceSet, ['classic', 'atelier', 'modern'], 'classic');
         } catch (e) {
           // Ignore storage read errors in restricted environments
         }

@@ -16,7 +16,7 @@ test('boots SPA, switches workspaces, persists light theme across reload, and re
   await expect(page.getByText(/^No Game Reviews yet/)).toBeVisible();
 
   // Switch theme to light and verify persistence across reload
-  await page.getByRole('button', { name: /switch to light theme/i }).click();
+  await page.getByRole('button', { name: /switch to (light|dark) mode/i }).click();
   await expect(page.locator('html')).toHaveAttribute('data-theme', 'light');
   await page.reload();
   await expect(page.locator('html')).toHaveAttribute('data-theme', 'light');

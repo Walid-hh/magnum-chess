@@ -85,3 +85,21 @@ _Avoid_: Difficulty, Rank, Elo tier
 **Training Hub**:
 The landing workspace summarizing local progress across Opening Courses, Checkmate Patterns, Puzzles, recent Game Reviews, and quick-launch Bot sparring.
 _Avoid_: Dashboard, Home page
+
+### Appearance & Theming
+
+**App Theme**:
+A named visual palette for the application's chrome, surfaces, and accent colors, supporting both Dark and Light Color Modes and pairing with a default Board Theme.
+_Avoid_: Skin, Preset, Style
+
+**Color Mode**:
+The light or dark polarity (`Light` or `Dark`) applied to the active App Theme.
+_Avoid_: Theme, Brightness mode
+
+**Board Theme**:
+The color palette and frame styling applied to the chessboard squares, highlights, and coordinates, configurable independently of the App Theme.
+_Avoid_: Board skin, Square theme
+
+**Piece Set**:
+The visual design style of the chess pieces rendered on the board, configurable independently of the App Theme and Board Theme.
+_Avoid_: Piece pack, Chess font, Sprites

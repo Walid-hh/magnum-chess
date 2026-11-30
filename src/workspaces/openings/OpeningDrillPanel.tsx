@@ -50,6 +50,14 @@ export function OpeningDrillPanel({
   const [wrongMove, setWrongMove] = useState<WrongMove | null>(null);
   const [orientation, setOrientation] = useState<BoardOrientation>(course.side);
   const view = getDrillView(session);
+  const feedbackTone =
+    view.isComplete || (session.hintTier === 0 && session.lastVerdict === 'correct')
+      ? 'success'
+      : session.lastVerdict === 'wrong'
+        ? 'danger'
+        : session.hintTier > 0
+          ? 'hint'
+          : 'neutral';
   const line = course.lines.find((candidate) => candidate.id === lineId);
   const sideName = course.side === 'white' ? 'White' : 'Black';
 
@@ -129,26 +137,28 @@ export function OpeningDrillPanel({
   };
 
   return (
-    <div className="grid items-start gap-6 lg:grid-cols-[minmax(0,560px)_minmax(0,1fr)]">
-      <ChessBoard
-        fen={wrongMove?.fen ?? view.fen}
-        orientation={orientation}
-        interactive={!wrongMove && !view.isComplete}
-        allowedColor={course.side}
-        lastMove={wrongMove ? [wrongMove.arrow.orig, wrongMove.arrow.dest] : view.lastMove}
-        arrows={wrongMove ? [wrongMove.arrow] : view.arrows}
-        highlights={view.highlights}
-        showCoordinates={preferences.showCoordinates}
-        showSquareCoordinates={preferences.showSquareCoordinates}
-        soundEnabled={preferences.soundEnabled}
-        showControls
-        ariaLabel={`${course.name} Drill Mode board`}
-        onMove={handleMove}
-        onOrientationChange={setOrientation}
-        onToggleCoordinates={(next) => void setShowCoordinates(next)}
-        onToggleSquareCoordinates={(next) => void setShowSquareCoordinates(next)}
-        onToggleSound={(next) => void setSoundEnabled(next)}
-      />
+    <div className="board-layout" data-view="study">
+      <div className="hint-board min-w-0">
+        <ChessBoard
+          fen={wrongMove?.fen ?? view.fen}
+          orientation={orientation}
+          interactive={!wrongMove && !view.isComplete}
+          allowedColor={course.side}
+          lastMove={wrongMove ? [wrongMove.arrow.orig, wrongMove.arrow.dest] : view.lastMove}
+          arrows={wrongMove ? [wrongMove.arrow] : view.arrows}
+          highlights={view.highlights}
+          showCoordinates={preferences.showCoordinates}
+          showSquareCoordinates={preferences.showSquareCoordinates}
+          soundEnabled={preferences.soundEnabled}
+          showControls
+          ariaLabel={`${course.name} Drill Mode board`}
+          onMove={handleMove}
+          onOrientationChange={setOrientation}
+          onToggleCoordinates={(next) => void setShowCoordinates(next)}
+          onToggleSquareCoordinates={(next) => void setShowSquareCoordinates(next)}
+          onToggleSound={(next) => void setSoundEnabled(next)}
+        />
+      </div>
 
       <section className="surface-card grid gap-4">
         <div>
@@ -160,7 +170,8 @@ export function OpeningDrillPanel({
         </div>
 
         <div
-          className="rounded-lg border border-[var(--line)] bg-[var(--raised)] p-3"
+          className="feedback"
+          data-tone={feedbackTone}
           role="status"
           aria-label="Drill feedback"
           aria-live="polite"
@@ -171,24 +182,24 @@ export function OpeningDrillPanel({
             {session.assisted ? ' · hints used' : ''}
           </p>
           {view.isComplete ? (
-            <p className="mt-1 flex items-center gap-1.5 font-semibold">
-              <CheckCircle2 size={16} aria-hidden="true" className="text-[var(--gold)]" />
+            <p className="feedback-title mt-1 flex items-center gap-1.5 font-semibold">
+              <CheckCircle2 size={16} aria-hidden="true" />
               Line drilled!
             </p>
           ) : session.lastVerdict === 'wrong' ? (
             <p className="mt-1 text-sm">
-              <span className="font-semibold">
+              <span className="feedback-title font-semibold">
                 {session.rejectedSan} is not the move in this Line.
               </span>{' '}
               Retry, or ask for a hint.
             </p>
           ) : session.hintTier === 2 ? (
-            <p className="mt-1 text-sm">Hint: play the move shown by the arrow.</p>
+            <p className="feedback-title mt-1 text-sm">Hint: play the move shown by the arrow.</p>
           ) : session.hintTier === 1 ? (
-            <p className="mt-1 text-sm">Hint: move the highlighted piece.</p>
+            <p className="feedback-title mt-1 text-sm">Hint: move the highlighted piece.</p>
           ) : session.lastVerdict === 'correct' ? (
             <p className="mt-1 text-sm">
-              <span className="font-semibold">Correct.</span> {view.explanation}
+              <span className="feedback-title font-semibold">Correct.</span> {view.explanation}
             </p>
           ) : (
             <p className="mt-1 text-sm text-[var(--muted)]">Your move as {sideName}.</p>
@@ -204,7 +215,7 @@ export function OpeningDrillPanel({
           )}
           <button
             type="button"
-            className="quiet-btn"
+            className="secondary-btn hint-btn"
             disabled={view.isComplete || session.hintTier >= 2}
             onClick={hint}
           >
@@ -219,7 +230,8 @@ export function OpeningDrillPanel({
 
         {view.isComplete && (
           <div
-            className="grid gap-2 rounded-lg border border-[var(--gold)] p-3"
+            className="feedback grid gap-2"
+            data-tone="success"
             role="region"
             aria-label="Line drilled"
           >

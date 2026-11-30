@@ -4,6 +4,9 @@ import {
   type GameReviewRecord,
   type OpeningProgress,
   DEFAULT_USER_PREFERENCES,
+  isAppThemeId,
+  isBoardThemeId,
+  isPieceSetId,
   isTrustedChesscomAvatarUrl,
   type PuzzleAttemptOutcome,
   type PuzzleStats,
@@ -20,6 +23,15 @@ export function normalizePreferences(raw: unknown): UserPreferences {
       input.theme === 'light' || input.theme === 'dark'
         ? input.theme
         : DEFAULT_USER_PREFERENCES.theme,
+    appTheme: isAppThemeId(input.appTheme) ? input.appTheme : DEFAULT_USER_PREFERENCES.appTheme,
+    boardTheme: isBoardThemeId(input.boardTheme)
+      ? input.boardTheme
+      : DEFAULT_USER_PREFERENCES.boardTheme,
+    pieceSet: isPieceSetId(input.pieceSet) ? input.pieceSet : DEFAULT_USER_PREFERENCES.pieceSet,
+    sidebarCollapsed:
+      typeof input.sidebarCollapsed === 'boolean'
+        ? input.sidebarCollapsed
+        : DEFAULT_USER_PREFERENCES.sidebarCollapsed,
     showCoordinates:
       typeof input.showCoordinates === 'boolean'
         ? input.showCoordinates

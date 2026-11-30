@@ -77,12 +77,12 @@ export function GameImportPanel({ adapter, onSelectGame }: GameImportPanelProps)
 
   return (
     <form className="grid gap-3" onSubmit={(event) => void handleFetch(event)}>
-      <div className="flex flex-wrap gap-2" role="group" aria-label="Import platform">
+      <div className="segmented justify-self-start" role="group" aria-label="Import platform">
         {PLATFORMS.map((option) => (
           <button
             key={option}
             type="button"
-            className="quiet-btn"
+            className="segmented-btn"
             aria-pressed={platform === option}
             onClick={() => setPlatform(option)}
           >
@@ -111,7 +111,7 @@ export function GameImportPanel({ adapter, onSelectGame }: GameImportPanelProps)
         </button>
       </div>
       {error && (
-        <p role="alert" className="text-sm text-[var(--bad)]">
+        <p role="alert" className="feedback tone-text text-sm" data-tone="danger">
           {error}
         </p>
       )}

@@ -20,6 +20,7 @@ import {
 } from '../puzzles';
 import { usePuzzleTrainer } from '../puzzles/usePuzzleTrainer';
 import { useAppStore } from '../store/useAppStore';
+import { HintSteps } from './checkmates/HintSteps';
 
 const HINT_BUTTON_LABELS: readonly string[] = ['Hint: Concept', 'Hint: Piece', 'Hint: Move'];
 
@@ -38,13 +39,13 @@ function feedbackFor(session: PuzzleSession, showingWrongMove: boolean) {
         : result === 'assisted'
           ? 'Solved with the Hint Ladder.'
           : 'Solved after a wrong move.';
-    return { tone: 'good', text: `Puzzle solved! ${detail}` };
+    return { tone: 'success', text: `Puzzle solved! ${detail}` };
   }
   if (showingWrongMove || session.lastVerdict === 'wrong') {
-    return { tone: 'bad', text: 'Not the move. Try again or climb the Hint Ladder.' };
+    return { tone: 'danger', text: 'Not the move. Try again or climb the Hint Ladder.' };
   }
   if (session.status === 'opponentToMove' || session.lastVerdict === 'correct') {
-    return { tone: 'good', text: 'Correct! Keep going.' };
+    return { tone: 'success', text: 'Correct! Keep going.' };
   }
   return { tone: 'neutral', text: `${sideLabel(session)} to move. Find the best move.` };
 }
@@ -166,25 +167,24 @@ export function PuzzlesWorkspace() {
   const feedback = session ? feedbackFor(session, showingWrongMove) : null;
 
   return (
-    <div className="grid gap-5">
-      <div className="grid gap-1.5">
-        <span className="eyebrow">Tactical Training</span>
-        <h1 className="text-3xl tracking-tight sm:text-4xl">Puzzles</h1>
-        <p className="text-[var(--muted)]">
-          Solve tactical Puzzles filtered by Theme and Skill Level with a 3-tier Hint Ladder
-          (Concept → Piece → Move).
+    <div className="grid gap-3.5">
+      <header className="workspace-head">
+        <h1>Puzzles</h1>
+        <p className="workspace-head-meta">
+          Find the best move, climbing the Hint Ladder (Concept → Piece → Move) when stuck.
         </p>
-      </div>
+        <span className="tag">{trainer.poolSize} Puzzles</span>
+      </header>
 
-      <section className="surface-card flex flex-wrap items-end gap-3" aria-label="Puzzle filters">
-        <div className="grid gap-1" role="group" aria-label="Puzzle pack">
+      <section className="surface-card filter-bar" aria-label="Puzzle filters">
+        <div className="filter-field" role="group" aria-label="Puzzle pack">
           <span className="eyebrow">Pack</span>
-          <div className="flex gap-1.5">
+          <div className="segmented">
             {(['mixed', 'classics'] as PuzzlePack[]).map((pack) => (
               <button
                 key={pack}
                 type="button"
-                className="quiet-btn"
+                className="segmented-btn"
                 aria-pressed={filter.pack === pack}
                 onClick={() =>
                   trainer.setFilter(pack === 'mixed' ? MIXED_FILTER : { ...filter, pack })
@@ -195,10 +195,9 @@ export function PuzzlesWorkspace() {
             ))}
           </div>
         </div>
-        <label className="grid gap-1">
+        <label className="filter-field">
           <span className="eyebrow">Theme</span>
           <select
-            className="quiet-btn"
             value={filter.theme}
             onChange={(e) =>
               trainer.setFilter({ ...filter, theme: e.target.value as PuzzleTheme | 'all' })
@@ -212,10 +211,9 @@ export function PuzzlesWorkspace() {
             ))}
           </select>
         </label>
-        <label className="grid gap-1">
+        <label className="filter-field">
           <span className="eyebrow">Skill Level</span>
           <select
-            className="quiet-btn"
             value={filter.skillLevel}
             onChange={(e) =>
               trainer.setFilter({ ...filter, skillLevel: e.target.value as SkillLevel | 'all' })
@@ -229,7 +227,6 @@ export function PuzzlesWorkspace() {
             ))}
           </select>
         </label>
-        <span className="status-pill ml-auto">{trainer.poolSize} Puzzles</span>
       </section>
 
       {!session || !puzzle || !hint ? (
@@ -239,8 +236,8 @@ export function PuzzlesWorkspace() {
           </p>
         </section>
       ) : (
-        <div className="grid items-start gap-6 lg:grid-cols-[minmax(0,560px)_minmax(0,1fr)]">
-          <div className="grid gap-2">
+        <div className="board-layout">
+          <div className="hint-board grid gap-2">
             <ChessBoard
               fen={reviewPosition?.fen ?? trainer.displayFen ?? session.fen}
               orientation={boardOrientation ?? session.playerColor}
@@ -271,17 +268,10 @@ export function PuzzlesWorkspace() {
               <p
                 role="status"
                 aria-live="polite"
-                className="rounded-lg border border-[var(--line)] bg-[var(--panel)] px-3 py-2 text-sm font-semibold"
-                style={{
-                  color:
-                    feedback.tone === 'good'
-                      ? 'var(--good)'
-                      : feedback.tone === 'bad'
-                        ? 'var(--bad)'
-                        : 'var(--ink)',
-                }}
+                className="feedback text-sm font-semibold"
+                data-tone={feedback.tone}
               >
-                {feedback.text}
+                <span className="feedback-title">{feedback.text}</span>
               </p>
             )}
           </div>
@@ -298,11 +288,11 @@ export function PuzzlesWorkspace() {
                 )}
               </div>
               <div className="flex flex-wrap gap-1.5">
-                <span className="status-pill">Skill Level · {puzzle.skillLevel}</span>
-                <span className="status-pill">Rating · {puzzle.rating}</span>
+                <span className="tag">Skill Level · {puzzle.skillLevel}</span>
+                <span className="tag">Rating · {puzzle.rating}</span>
                 {revealThemes &&
                   puzzle.themes.map((theme) => (
-                    <span key={theme} className="status-pill">
+                    <span key={theme} className="tag">
                       {PUZZLE_THEME_INFO[theme].label}
                     </span>
                   ))}
@@ -312,25 +302,23 @@ export function PuzzlesWorkspace() {
               )}
             </section>
 
-            <section className="surface-card grid gap-3" aria-label="Hint Ladder">
-              <div>
-                <span className="eyebrow">Hint Ladder</span>
-                <h2 className="text-xl">Concept → Piece → Move</h2>
-              </div>
+            <section className="surface-card hint-ladder grid gap-3" aria-label="Hint Ladder">
+              <h2 className="text-xl">Hint Ladder</h2>
+              <HintSteps tier={hint.tier} />
               {hint.tier > 0 && (
-                <ol className="grid list-decimal gap-1.5 pl-5 text-sm text-[var(--muted)]">
+                <ol className="hint-reveal" aria-live="polite">
                   <li>
-                    <strong className="text-[var(--ink)]">Concept</strong> · {hint.concept}
+                    <strong>Concept</strong> · {hint.concept}
                   </li>
                   {hint.tier >= 2 && (
                     <li>
-                      <strong className="text-[var(--ink)]">Piece</strong> · Move the highlighted
-                      piece{hint.square ? ` on ${hint.square}` : ''}.
+                      <strong>Piece</strong> · Move the highlighted piece
+                      {hint.square ? ` on ${hint.square}` : ''}.
                     </li>
                   )}
                   {hint.tier >= 3 && (
                     <li>
-                      <strong className="text-[var(--ink)]">Move</strong> · Play {hint.san}.
+                      <strong>Move</strong> · Play {hint.san}.
                     </li>
                   )}
                 </ol>
@@ -338,26 +326,26 @@ export function PuzzlesWorkspace() {
               <div className="flex flex-wrap gap-2">
                 <button
                   type="button"
-                  className="primary-btn"
+                  className="secondary-btn hint-btn"
                   disabled={session.status !== 'playing' || hint.tier >= 3}
                   onClick={trainer.requestHint}
                 >
                   <Lightbulb size={15} aria-hidden="true" />
                   <span>{HINT_BUTTON_LABELS[hint.tier] ?? 'All hints shown'}</span>
                 </button>
-                <button type="button" className="quiet-btn" onClick={trainer.retry}>
+                <button type="button" className="secondary-btn" onClick={trainer.retry}>
                   <RotateCcw size={15} aria-hidden="true" />
                   <span>Retry</span>
                 </button>
                 <button
                   type="button"
-                  className={solved ? 'primary-btn' : 'quiet-btn'}
+                  className={solved ? 'primary-btn' : 'secondary-btn'}
                   onClick={trainer.nextPuzzle}
                 >
                   <SkipForward size={15} aria-hidden="true" />
                   <span>Next Puzzle</span>
                 </button>
-                <button type="button" className="quiet-btn" onClick={openInAnalysis}>
+                <button type="button" className="secondary-btn" onClick={openInAnalysis}>
                   <Search size={15} aria-hidden="true" />
                   <span>Open in Analysis</span>
                   <ArrowRight size={14} aria-hidden="true" />

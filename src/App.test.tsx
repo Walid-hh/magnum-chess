@@ -1,17 +1,56 @@
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { App } from './App';
-import { createMemoryStorage, setStorageRepository } from './storage';
+import { createMemoryStorage, setStorageRepository, type StorageRepository } from './storage';
 import { resetAppStoreForTests } from './store/useAppStore';
 
+function setViewport(width: number) {
+  vi.stubGlobal('innerWidth', width);
+  vi.stubGlobal('matchMedia', (query: string) => {
+    // jsdom has no matchMedia. Model width queries used for desktop breakpoints.
+    const bounds = [...query.matchAll(/\((min|max)-width:\s*(\d+)px\)/g)];
+    const matches =
+      bounds.length > 0 &&
+      bounds.every(([, bound, pixels]) =>
+        bound === 'min' ? width >= Number(pixels) : width <= Number(pixels),
+      );
+    return Object.assign(new EventTarget(), {
+      matches,
+      media: query,
+      onchange: null,
+      addListener() {},
+      removeListener() {},
+    });
+  });
+}
+
+async function openAppearance(user: ReturnType<typeof userEvent.setup>) {
+  const trigger = screen.getByRole('button', { name: 'Appearance' });
+  await user.click(trigger);
+  return {
+    trigger,
+    dialog: within(screen.getByRole('dialog', { name: 'Appearance' })),
+  };
+}
+
 describe('App shell, navigation, and theme persistence', () => {
+  let storage: StorageRepository;
+
   beforeEach(() => {
+    setViewport(1440);
     window.location.hash = '';
     document.documentElement.dataset.theme = 'dark';
-    const storage = createMemoryStorage();
+    delete document.documentElement.dataset.appTheme;
+    delete document.documentElement.dataset.boardTheme;
+    delete document.documentElement.dataset.pieceSet;
+    storage = createMemoryStorage();
     setStorageRepository(storage);
     resetAppStoreForTests();
+  });
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
   });
 
   it('boots on Training Hub in dark mode and switches cleanly across existing workspaces', async () => {
@@ -21,7 +60,7 @@ describe('App shell, navigation, and theme persistence', () => {
     expect(document.documentElement.dataset.theme).toBe('dark');
     expect(screen.getByRole('heading', { level: 1, name: 'Training Hub' })).toBeInTheDocument();
 
-    const nav = screen.getByRole('navigation', { name: /workspaces/i });
+    const nav = within(screen.getByRole('navigation', { name: 'Workspaces' }));
     const workspaces = [
       { navLabel: 'Analysis', heading: 'Analysis' },
       { navLabel: 'Openings', heading: 'Opening Catalog' },
@@ -31,21 +70,24 @@ describe('App shell, navigation, and theme persistence', () => {
     ];
 
     for (const item of workspaces) {
-      const button = nav.querySelector(`button[data-workspace-label="${item.navLabel}"]`);
-      expect(button).not.toBeNull();
-      await user.click(button as HTMLElement);
+      const button = nav.getByRole('button', { name: item.navLabel });
+      await user.click(button);
       expect(button).toHaveAttribute('aria-current', 'page');
       expect(screen.getByRole('heading', { level: 1, name: item.heading })).toBeInTheDocument();
     }
   });
 
-  it('opens Checkmate Patterns through the sixth sidebar button', async () => {
+  it('opens Checkmate Patterns from the fourth sidebar position between Openings and Puzzles', async () => {
     const user = userEvent.setup();
     render(<App />);
 
     const nav = within(screen.getByRole('navigation', { name: 'Workspaces' }));
     const checkmates = nav.getByRole('button', { name: 'Checkmate Patterns' });
-    expect(nav.getAllByRole('button')[5]).toBe(checkmates);
+    expect(nav.getAllByRole('button')).toEqual(
+      ['Training Hub', 'Analysis', 'Openings', 'Checkmate Patterns', 'Puzzles', 'Bots'].map(
+        (name) => nav.getByRole('button', { name }),
+      ),
+    );
     await user.click(checkmates);
 
     expect(checkmates).toHaveAttribute('aria-current', 'page');
@@ -66,37 +108,177 @@ describe('App shell, navigation, and theme persistence', () => {
     ).toBeVisible();
   });
 
-  it('toggles light theme and persists the updated preference through StorageRepository', async () => {
+  it('applies and saves Light Color Mode selected in Appearance', async () => {
     const user = userEvent.setup();
-    const storage = createMemoryStorage();
-    setStorageRepository(storage);
-    resetAppStoreForTests();
-
     render(<App />);
 
-    const toggle = screen.getByRole('button', { name: /switch to light theme/i });
-    await user.click(toggle);
-
+    const { dialog } = await openAppearance(user);
+    await user.click(dialog.getByRole('button', { name: 'Light' }));
     expect(document.documentElement.dataset.theme).toBe('light');
-    expect(screen.getByRole('button', { name: /switch to dark theme/i })).toBeInTheDocument();
 
     await waitFor(async () => {
       expect((await storage.getPreferences()).theme).toBe('light');
     });
   });
 
-  it('hydrates persisted light theme from StorageRepository on startup', async () => {
-    const storage = createMemoryStorage({
-      preferences: { theme: 'light', showCoordinates: false, soundEnabled: false },
-    });
-    setStorageRepository(storage);
-    resetAppStoreForTests();
+  it('applies saved Appearance preferences to the document on startup', async () => {
+    const saved = {
+      theme: 'light',
+      appTheme: 'obsidian-slate',
+      boardTheme: 'royal-plum',
+      pieceSet: 'modern',
+    } as const;
+    setStorageRepository(createMemoryStorage({ preferences: saved }));
 
     render(<App />);
 
     await waitFor(() => {
-      expect(document.documentElement.dataset.theme).toBe('light');
+      expect(document.documentElement.dataset).toMatchObject(saved);
     });
-    expect(screen.getByRole('button', { name: /switch to dark theme/i })).toBeInTheDocument();
+  });
+
+  it('follows the App Theme until a Board Theme override is chosen and resumes pairing on reset', async () => {
+    const user = userEvent.setup();
+    render(<App />);
+    const { dialog } = await openAppearance(user);
+    const root = document.documentElement;
+
+    await user.click(dialog.getByRole('button', { name: 'Obsidian Slate' }));
+    expect(root.dataset).toMatchObject({ appTheme: 'obsidian-slate', boardTheme: 'slate-blue' });
+    await waitFor(async () => {
+      expect(await storage.getPreferences()).toMatchObject({
+        appTheme: 'obsidian-slate',
+        boardTheme: null,
+      });
+    });
+
+    await user.click(dialog.getByRole('button', { name: 'Royal Plum' }));
+    expect(root.dataset.boardTheme).toBe('royal-plum');
+    await waitFor(async () => {
+      expect(await storage.getPreferences()).toMatchObject({ boardTheme: 'royal-plum' });
+    });
+
+    await user.click(dialog.getByRole('button', { name: 'Tournament Club' }));
+    expect(root.dataset).toMatchObject({ appTheme: 'tournament-club', boardTheme: 'royal-plum' });
+    await waitFor(async () => {
+      expect(await storage.getPreferences()).toMatchObject({
+        appTheme: 'tournament-club',
+        boardTheme: 'royal-plum',
+      });
+    });
+
+    const resetButton = { name: 'Reset to Tournament Green' };
+    await user.click(dialog.getByRole('button', resetButton));
+    expect(root.dataset.boardTheme).toBe('tournament-green');
+    expect(dialog.queryByRole('button', resetButton)).not.toBeInTheDocument();
+    await waitFor(async () => {
+      expect(await storage.getPreferences()).toMatchObject({ boardTheme: null });
+    });
+  });
+
+  it('keeps following the App Theme when the paired Board Theme is picked and hides a no-op reset', async () => {
+    const user = userEvent.setup();
+    render(<App />);
+    const { dialog } = await openAppearance(user);
+    const root = document.documentElement;
+
+    await user.click(dialog.getByRole('button', { name: 'Walnut' }));
+    await user.click(dialog.getByRole('button', { name: 'Obsidian Slate' }));
+    expect(root.dataset.boardTheme).toBe('slate-blue');
+
+    await user.click(dialog.getByRole('button', { name: 'Walnut' }));
+    await user.click(dialog.getByRole('button', { name: 'Atelier Indigo' }));
+    expect(root.dataset.boardTheme).toBe('walnut');
+    expect(dialog.queryByRole('button', { name: /^Reset to/ })).not.toBeInTheDocument();
+  });
+
+  it('dismisses Appearance when keyboard focus leaves it', async () => {
+    const user = userEvent.setup();
+    render(<App />);
+    await openAppearance(user);
+    const outside = within(screen.getByRole('navigation', { name: 'Workspaces' })).getByRole(
+      'button',
+      { name: 'Training Hub' },
+    );
+
+    act(() => outside.focus());
+
+    expect(screen.queryByRole('dialog', { name: 'Appearance' })).not.toBeInTheDocument();
+    expect(outside).toHaveFocus();
+  });
+
+  it('applies and saves the Modern Piece Set selected in Appearance', async () => {
+    const user = userEvent.setup();
+    render(<App />);
+    const { dialog } = await openAppearance(user);
+
+    await user.click(dialog.getByRole('button', { name: 'Modern' }));
+    expect(document.documentElement.dataset.pieceSet).toBe('modern');
+    await waitFor(async () => {
+      expect(await storage.getPreferences()).toMatchObject({ pieceSet: 'modern' });
+    });
+  });
+
+  it('dismisses Appearance on Escape and restores focus to its trigger', async () => {
+    const user = userEvent.setup();
+    render(<App />);
+    const { dialog, trigger } = await openAppearance(user);
+    dialog.getByRole('button', { name: 'Light' }).focus();
+
+    await user.keyboard('{Escape}');
+
+    expect(screen.queryByRole('dialog', { name: 'Appearance' })).not.toBeInTheDocument();
+    expect(trigger).toHaveFocus();
+  });
+
+  it('dismisses Appearance on an outside pointer click on non-focusable content', async () => {
+    const user = userEvent.setup();
+    render(<App />);
+    const { trigger } = await openAppearance(user);
+
+    // A heading takes no focus, so only the pointer path (not focusin) can close the popover.
+    await user.click(screen.getByRole('heading', { level: 1, name: 'Training Hub' }));
+
+    expect(screen.queryByRole('dialog', { name: 'Appearance' })).not.toBeInTheDocument();
+    expect(trigger).not.toHaveFocus();
+  });
+
+  it.each([
+    { width: 1024, toggleName: 'Expand sidebar' },
+    { width: 1440, toggleName: 'Collapse sidebar' },
+  ])('uses the automatic desktop rail state at $width px', async ({ width, toggleName }) => {
+    setViewport(width);
+    render(<App />);
+
+    expect(await screen.findByRole('button', { name: toggleName })).toBeVisible();
+  });
+
+  it('restores explicit sidebar choices across remounts when the width would select the opposite state', async () => {
+    setViewport(1024);
+    const user = userEvent.setup();
+    const { unmount } = render(<App />);
+    await user.click(await screen.findByRole('button', { name: 'Expand sidebar' }));
+
+    expect(screen.getByRole('button', { name: 'Collapse sidebar' })).toBeVisible();
+    await waitFor(async () => {
+      expect(await storage.getPreferences()).toMatchObject({ sidebarCollapsed: false });
+    });
+
+    unmount();
+    resetAppStoreForTests();
+    const reopened = render(<App />);
+    expect(await screen.findByRole('button', { name: 'Collapse sidebar' })).toBeVisible();
+
+    await user.click(screen.getByRole('button', { name: 'Collapse sidebar' }));
+    expect(screen.getByRole('button', { name: 'Expand sidebar' })).toBeVisible();
+    await waitFor(async () => {
+      expect(await storage.getPreferences()).toMatchObject({ sidebarCollapsed: true });
+    });
+
+    reopened.unmount();
+    setViewport(1440);
+    resetAppStoreForTests();
+    render(<App />);
+    expect(await screen.findByRole('button', { name: 'Expand sidebar' })).toBeVisible();
   });
 });

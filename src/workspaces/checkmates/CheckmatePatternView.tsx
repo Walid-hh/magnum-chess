@@ -47,18 +47,23 @@ export function CheckmateTags({
   pattern: CheckmatePattern;
   progress?: CheckmateProgress;
 }) {
-  const tagClass = 'rounded-full border border-[var(--line)] px-2 py-0.5 text-[11px] font-semibold';
   const drilled =
     pattern.drill.length > 0 &&
     pattern.drill.every(({ id }) => progress?.drilledExerciseIds.includes(id));
   return (
     <div className="flex flex-wrap gap-1.5">
-      <span className={`${tagClass} text-[var(--muted)]`}>
-        {CHECKMATE_CATEGORY_LABELS[pattern.category]}
-      </span>
-      <span className={`${tagClass} text-[var(--muted)]`}>{pattern.skillLevel}</span>
-      {progress?.learned && <span className={`${tagClass} text-[var(--good)]`}>Learned</span>}
-      {drilled && <span className={`${tagClass} text-[var(--good)]`}>Drilled</span>}
+      <span className="tag">{CHECKMATE_CATEGORY_LABELS[pattern.category]}</span>
+      <span className="tag">{pattern.skillLevel}</span>
+      {progress?.learned && (
+        <span className="tag" data-tone="success">
+          Learned
+        </span>
+      )}
+      {drilled && (
+        <span className="tag" data-tone="success">
+          Drilled
+        </span>
+      )}
     </div>
   );
 }
@@ -76,7 +81,7 @@ export function PatternBookmarkButton({
   return (
     <button
       type="button"
-      className={`quiet-btn ${bookmarked ? 'border-[var(--gold)] text-[var(--gold)]' : ''}`}
+      className={`icon-btn ${bookmarked ? 'text-[var(--accent-text)]' : ''}`}
       aria-label={label}
       title={label}
       onClick={onToggle}
@@ -208,37 +213,35 @@ export function CheckmatePatternView({
   ).length;
 
   return (
-    <div className="grid gap-5">
-      <div className="grid gap-2">
-        <div>
-          <button type="button" className="quiet-btn" onClick={onBack}>
-            <ArrowLeft size={15} aria-hidden="true" />
-            <span>Checkmate Catalog</span>
-          </button>
-        </div>
+    <div className="grid gap-3.5">
+      <header className="workspace-head">
+        <button type="button" className="ghost-btn" onClick={onBack}>
+          <ArrowLeft size={15} aria-hidden="true" />
+          <span>Checkmate Catalog</span>
+        </button>
+        <h1>{pattern.name}</h1>
+        <PatternBookmarkButton
+          patternName={pattern.name}
+          bookmarked={progress?.bookmarked ?? false}
+          onToggle={onToggleBookmark}
+        />
+        <p className="workspace-head-meta" title={pattern.tagline}>
+          {pattern.tagline}
+        </p>
+        <CheckmateTags pattern={pattern} progress={progress} />
+      </header>
+
+      <div className="study-bar">
         <span className="eyebrow">
           Checkmate Pattern · {mode === 'drill' ? 'Drill Mode' : 'Learn Mode'}
           {mode === 'learn' && showingModelGame ? ' · Model Game' : ''}
         </span>
-        <div className="flex flex-wrap items-center gap-3">
-          <h1 className="text-3xl tracking-tight sm:text-4xl">{pattern.name}</h1>
-          <PatternBookmarkButton
-            patternName={pattern.name}
-            bookmarked={progress?.bookmarked ?? false}
-            onToggle={onToggleBookmark}
-          />
-        </div>
-        <CheckmateTags pattern={pattern} progress={progress} />
-        <p className="text-[var(--muted)]">{pattern.tagline}</p>
-      </div>
-
-      <div className="flex flex-wrap items-center gap-3">
-        <div className="flex flex-wrap gap-1.5" role="group" aria-label="Pattern mode">
+        <div className="segmented" role="group" aria-label="Pattern mode">
           {MODE_OPTIONS.map((option) => (
             <button
               key={option.value}
               type="button"
-              className="quiet-btn"
+              className="segmented-btn"
               aria-pressed={mode === option.value}
               onClick={() => setMode(option.value)}
             >
@@ -248,16 +251,16 @@ export function CheckmatePatternView({
           ))}
         </div>
         <div className="flex flex-wrap gap-1.5">
-          <button type="button" className="quiet-btn" onClick={() => handoffTo('analysis')}>
+          <button type="button" className="secondary-btn" onClick={() => handoffTo('analysis')}>
             <Microscope size={15} aria-hidden="true" />
             <span>Open in Analysis</span>
           </button>
-          <button type="button" className="quiet-btn" onClick={() => handoffTo('bots')}>
+          <button type="button" className="secondary-btn" onClick={() => handoffTo('bots')}>
             <Swords size={15} aria-hidden="true" />
             <span>Practice vs Bot</span>
           </button>
         </div>
-        <p className="text-xs text-[var(--muted)]">
+        <p className="study-bar-progress">
           {progress?.learned ? 'Learned' : 'Not learned yet'} · {drilledCount} /{' '}
           {pattern.drill.length} exercises drilled
         </p>
@@ -272,7 +275,7 @@ export function CheckmatePatternView({
           onPositionChange={setDrillState}
         />
       ) : (
-        <div className="grid items-start gap-6 lg:grid-cols-[minmax(0,560px)_minmax(0,1fr)]">
+        <div className="board-layout">
           <ChessBoard
             fen={position.fen}
             orientation={orientation}
@@ -338,12 +341,7 @@ function Walkthrough({ pattern, showingModelGame, positions, ply, onSelectPly }:
         </h2>
       </div>
 
-      <div
-        className="rounded-lg border border-[var(--line)] bg-[var(--raised)] p-3"
-        role="region"
-        aria-label="Move explanation"
-        aria-live="polite"
-      >
+      <div className="feedback" role="region" aria-label="Move explanation" aria-live="polite">
         <p className="text-xs text-[var(--muted)]">
           Move {ply} of {positions.length - 1}
           {position.isCheckmate ? ' · Checkmate' : ''}
@@ -370,7 +368,7 @@ function Walkthrough({ pattern, showingModelGame, positions, ply, onSelectPly }:
           <button
             key={index}
             type="button"
-            className="quiet-btn min-h-0 px-2 py-1 text-xs"
+            className="quiet-btn min-h-[28px] px-2.5 py-1 font-mono text-[12px]"
             aria-pressed={ply === index + 1}
             onClick={() => onSelectPly(index + 1)}
           >

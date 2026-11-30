@@ -1,22 +1,73 @@
-import type { ReactNode } from 'react';
-import { BookOpen, Bot, Compass, Crown, Moon, Puzzle, SearchCheck, Sun } from 'lucide-react';
+import { useCallback, useId, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
+import {
+  BookOpen,
+  Bot,
+  Compass,
+  Crown,
+  Moon,
+  Palette,
+  PanelLeftClose,
+  PanelLeftOpen,
+  Puzzle,
+  SearchCheck,
+  Sun,
+} from 'lucide-react';
 import type { WorkspaceId } from '../../domain';
 import { useAppStore } from '../../store/useAppStore';
+import { AppearancePopover } from './AppearancePopover';
+import { BrandMark } from './BrandMark';
 
 interface NavItem {
   id: WorkspaceId;
   label: string;
+  /** Label in the mobile bottom bar. */
+  shortLabel: string;
   icon: typeof Compass;
 }
 
 const NAV_ITEMS: NavItem[] = [
-  { id: 'training-hub', label: 'Training Hub', icon: Compass },
-  { id: 'analysis', label: 'Analysis', icon: SearchCheck },
-  { id: 'openings', label: 'Openings', icon: BookOpen },
-  { id: 'puzzles', label: 'Puzzles', icon: Puzzle },
-  { id: 'bots', label: 'Bots', icon: Bot },
-  { id: 'checkmates', label: 'Checkmate Patterns', icon: Crown },
+  { id: 'training-hub', label: 'Training Hub', shortLabel: 'Hub', icon: Compass },
+  { id: 'analysis', label: 'Analysis', shortLabel: 'Analysis', icon: SearchCheck },
+  { id: 'openings', label: 'Openings', shortLabel: 'Openings', icon: BookOpen },
+  { id: 'checkmates', label: 'Checkmate Patterns', shortLabel: 'Mates', icon: Crown },
+  { id: 'puzzles', label: 'Puzzles', shortLabel: 'Puzzles', icon: Puzzle },
+  { id: 'bots', label: 'Bots', shortLabel: 'Bots', icon: Bot },
 ];
+
+/** `compact` and `wide` are desktop layouts; they differ only in the automatic rail state. */
+type ShellLayout = 'mobile' | 'compact' | 'wide';
+
+const DESKTOP_MIN_WIDTH = 880;
+const WIDE_MIN_WIDTH = 1200;
+const BREAKPOINTS = [DESKTOP_MIN_WIDTH, WIDE_MIN_WIDTH];
+
+const minWidthQuery = (width: number) => `(min-width: ${width}px)`;
+
+function isViewportAtLeast(width: number): boolean {
+  return typeof window.matchMedia === 'function'
+    ? window.matchMedia(minWidthQuery(width)).matches
+    : window.innerWidth >= width;
+}
+
+function readShellLayout(): ShellLayout {
+  if (!isViewportAtLeast(DESKTOP_MIN_WIDTH)) {
+    return 'mobile';
+  }
+  return isViewportAtLeast(WIDE_MIN_WIDTH) ? 'wide' : 'compact';
+}
+
+function subscribeToViewport(onChange: () => void): () => void {
+  const queries =
+    typeof window.matchMedia === 'function'
+      ? BREAKPOINTS.map((width) => window.matchMedia(minWidthQuery(width)))
+      : [];
+  window.addEventListener('resize', onChange);
+  queries.forEach((query) => query.addEventListener('change', onChange));
+  return () => {
+    window.removeEventListener('resize', onChange);
+    queries.forEach((query) => query.removeEventListener('change', onChange));
+  };
+}
 
 export interface AppShellProps {
   children: ReactNode;
@@ -25,44 +76,118 @@ export interface AppShellProps {
 export function AppShell({ children }: AppShellProps) {
   const activeWorkspace = useAppStore((s) => s.activeWorkspace);
   const theme = useAppStore((s) => s.preferences.theme);
+  const sidebarPreference = useAppStore((s) => s.preferences.sidebarCollapsed);
   const setWorkspace = useAppStore((s) => s.setWorkspace);
   const toggleTheme = useAppStore((s) => s.toggleTheme);
+  const setSidebarCollapsed = useAppStore((s) => s.setSidebarCollapsed);
+
+  const layout = useSyncExternalStore(subscribeToViewport, readShellLayout);
+  const isMobile = layout === 'mobile';
+  const collapsed = !isMobile && (sidebarPreference ?? layout === 'compact');
+  const activeLabel = NAV_ITEMS.find((item) => item.id === activeWorkspace)?.label;
+
+  const [appearanceOpen, setAppearanceOpen] = useState(false);
+  const appearanceId = useId();
+  const appearanceTriggerRef = useRef<HTMLButtonElement>(null);
+  const closeAppearance = useCallback((options?: { restoreFocus?: boolean }) => {
+    setAppearanceOpen(false);
+    if (options?.restoreFocus) {
+      appearanceTriggerRef.current?.focus({ preventScroll: true });
+    }
+  }, []);
 
   const isLight = theme === 'light';
+  const ModeIcon = isLight ? Moon : Sun;
+  const modeLabel = isLight ? 'Switch to dark mode' : 'Switch to light mode';
+
+  const brand = (
+    <button
+      type="button"
+      className="magnum-brand"
+      aria-label="Magnum-Chess"
+      title={collapsed ? 'Magnum-Chess' : undefined}
+      onClick={() => setWorkspace('training-hub')}
+    >
+      <BrandMark />
+      {!isMobile && !collapsed && <span>Magnum-Chess</span>}
+    </button>
+  );
+
+  // The Appearance trigger and its popover stay adjacent, so Tab moves from one into the other.
+  const appearanceControl = (
+    <>
+      <button
+        ref={appearanceTriggerRef}
+        type="button"
+        className={isMobile ? 'icon-btn' : 'ghost-btn magnum-rail-btn'}
+        aria-label="Appearance"
+        aria-haspopup="dialog"
+        aria-expanded={appearanceOpen}
+        aria-controls={appearanceOpen ? appearanceId : undefined}
+        title={isMobile || collapsed ? 'Appearance' : undefined}
+        onClick={() => setAppearanceOpen((open) => !open)}
+      >
+        <Palette size={17} aria-hidden="true" />
+        {!isMobile && <span className="magnum-rail-label">Appearance</span>}
+      </button>
+      {appearanceOpen && (
+        <AppearancePopover
+          id={appearanceId}
+          triggerRef={appearanceTriggerRef}
+          onClose={closeAppearance}
+        />
+      )}
+    </>
+  );
+
+  const colorModeToggle = (
+    <button
+      type="button"
+      className={isMobile ? 'icon-btn' : 'ghost-btn magnum-rail-btn'}
+      aria-label={modeLabel}
+      title={isMobile || collapsed ? modeLabel : undefined}
+      onClick={() => void toggleTheme()}
+    >
+      <ModeIcon size={17} aria-hidden="true" />
+      {!isMobile && <span className="magnum-rail-label">{isLight ? 'Dark' : 'Light'} mode</span>}
+    </button>
+  );
+
+  const toggleLabel = collapsed ? 'Expand sidebar' : 'Collapse sidebar';
+  const ToggleIcon = collapsed ? PanelLeftOpen : PanelLeftClose;
 
   return (
-    <div className="magnum-shell" data-theme={theme}>
-      <header className="magnum-header">
-        <button type="button" className="magnum-brand" onClick={() => setWorkspace('training-hub')}>
-          <span className="magnum-mark" aria-hidden="true">
-            ♞
-          </span>
-          <span>Magnum-Chess</span>
-        </button>
+    <div
+      className="magnum-shell"
+      data-layout={isMobile ? 'mobile' : 'desktop'}
+      data-sidebar={isMobile ? undefined : collapsed ? 'collapsed' : 'expanded'}
+    >
+      {/* `<main>` keeps its position in both layouts, so crossing 880px never remounts a board. */}
+      {isMobile ? (
+        <header className="magnum-topbar">
+          {brand}
+          <span className="magnum-topbar-title">{activeLabel}</span>
+          {appearanceControl}
+          {colorModeToggle}
+        </header>
+      ) : (
+        <aside className="magnum-rail">
+          <div className="magnum-rail-head">
+            {brand}
+            <button
+              type="button"
+              className="icon-btn"
+              aria-label={toggleLabel}
+              title={toggleLabel}
+              onClick={() => void setSidebarCollapsed(!collapsed)}
+            >
+              <ToggleIcon size={17} aria-hidden="true" />
+            </button>
+          </div>
 
-        <div className="flex flex-wrap items-center gap-2.5">
-          <span className="status-pill">
-            <span className="status-dot" aria-hidden="true" />
-            Offline ready
-          </span>
-          <button
-            type="button"
-            className="quiet-btn"
-            aria-label={isLight ? 'Switch to dark theme' : 'Switch to light theme'}
-            onClick={() => void toggleTheme()}
-          >
-            {isLight ? <Moon size={16} aria-hidden="true" /> : <Sun size={16} aria-hidden="true" />}
-            <span className="hidden sm:inline">{isLight ? 'Dark' : 'Light'}</span>
-          </button>
-        </div>
-      </header>
-
-      <div className="magnum-body">
-        <aside className="magnum-sidebar">
           <nav className="magnum-nav" aria-label="Workspaces">
             {NAV_ITEMS.map((item) => {
               const Icon = item.icon;
-              const isCurrent = activeWorkspace === item.id;
               return (
                 <button
                   key={item.id}
@@ -70,24 +195,54 @@ export function AppShell({ children }: AppShellProps) {
                   className="magnum-nav-btn"
                   data-workspace-id={item.id}
                   data-workspace-label={item.label}
-                  aria-current={isCurrent ? 'page' : undefined}
+                  aria-current={activeWorkspace === item.id ? 'page' : undefined}
+                  title={collapsed ? item.label : undefined}
                   onClick={() => setWorkspace(item.id)}
                 >
-                  <Icon size={17} aria-hidden="true" />
-                  <span>{item.label}</span>
+                  <Icon size={18} aria-hidden="true" />
+                  <span className="magnum-rail-label">{item.label}</span>
                 </button>
               );
             })}
           </nav>
 
-          <div className="magnum-sidebar-footer border-t border-[var(--line)] pt-3 text-xs text-[var(--muted)]">
-            <strong className="block text-[var(--ink)]">Local-first storage</strong>
-            <span>No login · Saved in browser</span>
+          <div className="magnum-rail-footer">
+            {appearanceControl}
+            {colorModeToggle}
+            <span
+              className="status-pill magnum-offline"
+              title={collapsed ? 'Offline ready' : undefined}
+            >
+              <span className="status-dot" aria-hidden="true" />
+              <span className="magnum-rail-label">Offline ready</span>
+            </span>
           </div>
         </aside>
+      )}
 
-        <main className="magnum-main">{children}</main>
-      </div>
+      <main className="magnum-main">{children}</main>
+
+      {isMobile && (
+        <nav className="magnum-tabbar" aria-label="Mobile workspaces">
+          {NAV_ITEMS.map((item) => {
+            const Icon = item.icon;
+            return (
+              <button
+                key={item.id}
+                type="button"
+                className="magnum-tab"
+                data-workspace-id={item.id}
+                data-workspace-label={item.label}
+                aria-current={activeWorkspace === item.id ? 'page' : undefined}
+                onClick={() => setWorkspace(item.id)}
+              >
+                <Icon size={18} aria-hidden="true" />
+                <span>{item.shortLabel}</span>
+              </button>
+            );
+          })}
+        </nav>
+      )}
     </div>
   );
 }

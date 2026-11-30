@@ -25,12 +25,10 @@ import type { Side } from '../../domain';
 import type { EngineAdapter } from '../../engine';
 import { playChessSound, type ChessSoundKind } from '../../lib/sound';
 import { useAppStore } from '../../store/useAppStore';
+import { HintSteps } from './HintSteps';
 
 /** Keeps the opponent's reply cue audibly apart from the cue of the player's own move. */
 const REPLY_SOUND_DELAY_MS = 250;
-
-/** Matches the blue origin-square highlight of the Piece tier. */
-const PIECE_HINT_ACCENT = '#7f9ee9';
 
 const FAILURE_TITLES: Record<CheckmateDrillFailureReason, string> = {
   stalemate: 'Stalemate',
@@ -124,6 +122,8 @@ export function CheckmateDrillPanel({
     return createCheckmateDrillSession(pattern, Math.max(0, unsolved), drilledExerciseIds);
   });
   const [flipped, setFlipped] = useState(false);
+  // The message of the latest rejected move, which colours the feedback as an error.
+  const [rejectedFeedback, setRejectedFeedback] = useState<string | null>(null);
   const exercise = getCheckmateDrillExercise(session);
   const live = isLiveCheckmateDrillExercise(exercise);
   const hint = useMemo(() => getCheckmateDrillHint(session), [session]);
@@ -140,6 +140,14 @@ export function CheckmateDrillPanel({
   const sideName = session.playerSide === 'white' ? 'White' : 'Black';
   const otherSide = session.playerSide === 'white' ? 'black' : 'white';
   const defenderName = session.playerSide === 'white' ? 'Black' : 'White';
+  const rejected = session.feedback !== null && session.feedback === rejectedFeedback;
+  // Live exercises accept any legal move, so only a scripted move can be praised as correct.
+  const feedbackTone =
+    failed || rejected
+      ? 'danger'
+      : complete || (!live && session.feedback !== null)
+        ? 'success'
+        : 'neutral';
 
   const hasInteractedRef = useRef(false);
   const replySoundTimersRef = useRef(new Set<number>());
@@ -223,6 +231,7 @@ export function CheckmateDrillPanel({
     cancelSearch();
     setSession(result.session);
     if (result.outcome === 'wrong') {
+      setRejectedFeedback(result.session.feedback);
       playChessSound('error', preferences.soundEnabled);
       return false;
     }
@@ -283,15 +292,15 @@ export function CheckmateDrillPanel({
     </button>
   );
   const restartButton = (
-    <button type="button" className="quiet-btn" onClick={restart}>
+    <button type="button" className="secondary-btn" onClick={restart}>
       <RotateCcw size={15} aria-hidden="true" />
       <span>Restart</span>
     </button>
   );
 
   return (
-    <div className="grid items-start gap-6 lg:grid-cols-[minmax(0,560px)_minmax(0,1fr)]">
-      <div className="grid min-w-0 gap-3">
+    <div className="board-layout">
+      <div className="hint-board grid min-w-0 gap-3">
         <ChessBoard
           fen={session.fen}
           orientation={flipped ? otherSide : session.playerSide}
@@ -313,7 +322,7 @@ export function CheckmateDrillPanel({
         />
         {(playing || thinking) && (
           <div className="flex flex-wrap gap-2">
-            {live && takeBackButton('quiet-btn')}
+            {live && takeBackButton('secondary-btn')}
             {restartButton}
           </div>
         )}
@@ -341,7 +350,11 @@ export function CheckmateDrillPanel({
             </p>
           </div>
 
-          <div className="flex flex-wrap gap-1.5" role="group" aria-label="Exercises">
+          <div
+            className="segmented segmented-wrap justify-self-start"
+            role="group"
+            aria-label="Exercises"
+          >
             {pattern.drill.map((item, index) => {
               const badgeId = `${liveBadgeId}-${index}`;
               const isLive = isLiveCheckmateDrillExercise(item);
@@ -349,22 +362,18 @@ export function CheckmateDrillPanel({
                 <button
                   key={item.id}
                   type="button"
-                  className="quiet-btn text-sm"
+                  className="segmented-btn text-sm"
                   aria-pressed={session.exerciseIndex === index}
                   aria-describedby={isLive ? badgeId : undefined}
                   onClick={() => selectExercise(index)}
                 >
                   {solved.has(item.id) && (
-                    <CheckCircle2 size={14} aria-label="Solved" className="text-[var(--good)]" />
+                    <CheckCircle2 size={14} aria-label="Solved" className="text-[var(--success)]" />
                   )}
                   <span>Exercise {index + 1}</span>
                   {isLive && (
                     // Described rather than named, so the button stays "Exercise N".
-                    <span
-                      id={badgeId}
-                      aria-hidden="true"
-                      className="rounded-full border border-[var(--line)] px-1.5 text-[11px] text-[var(--good)]"
-                    >
+                    <span id={badgeId} aria-hidden="true" className="tag">
                       Live
                     </span>
                   )}
@@ -373,17 +382,15 @@ export function CheckmateDrillPanel({
             })}
           </div>
 
-          <div
-            className={`grid gap-3 rounded-lg border bg-[var(--raised)] p-3 ${
-              failed ? 'border-[var(--bad)]' : 'border-[var(--line)]'
-            }`}
-          >
+          <div className="feedback grid gap-3" data-tone={feedbackTone}>
             <div role="status" aria-label="Drill feedback" aria-live="polite">
               {failureReason && (
-                <h3 className="font-semibold text-[var(--bad)]">{FAILURE_TITLES[failureReason]}</h3>
+                <h3 className="feedback-title font-semibold">{FAILURE_TITLES[failureReason]}</h3>
               )}
               {session.feedback ? (
-                <p className={`text-sm font-semibold ${complete ? 'text-[var(--good)]' : ''}`}>
+                <p
+                  className={`text-sm font-semibold ${complete || rejected ? 'feedback-title' : ''}`}
+                >
                   {session.feedback}
                 </p>
               ) : (
@@ -406,12 +413,13 @@ export function CheckmateDrillPanel({
 
           {complete && (
             <div
-              className="grid gap-2 rounded-lg border border-[var(--gold)] p-3"
+              className="feedback grid gap-2"
+              data-tone="success"
               role="region"
               aria-label="Exercise complete"
             >
-              <p className="flex items-center gap-1.5 font-semibold">
-                <CheckCircle2 size={16} aria-hidden="true" className="text-[var(--gold)]" />
+              <p className="feedback-title flex items-center gap-1.5 font-semibold">
+                <CheckCircle2 size={16} aria-hidden="true" />
                 {solvedCount === pattern.drill.length
                   ? `${pattern.name} drilled! Every exercise is solved.`
                   : 'Exercise solved!'}
@@ -430,12 +438,12 @@ export function CheckmateDrillPanel({
           )}
         </section>
 
-        <section className="surface-card grid gap-3" aria-label="Hint Ladder">
+        <section className="surface-card hint-ladder grid gap-3" aria-label="Hint Ladder">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <h2 className="text-xl">Hint Ladder</h2>
             <button
               type="button"
-              className="quiet-btn"
+              className="secondary-btn hint-btn"
               disabled={!playing || searching || session.hintTier >= 3}
               onClick={requestHint}
             >
@@ -443,15 +451,16 @@ export function CheckmateDrillPanel({
               <span>{hint.tier === 0 ? 'Hint' : 'Next hint'}</span>
             </button>
           </div>
+          <HintSteps tier={hint.tier} />
           {hint.tier === 0 ? (
             <p className="text-sm text-[var(--muted)]">
               Stuck? Reveal one step at a time: the idea, then the piece, then the move.
             </p>
           ) : (
-            <ol className="grid gap-2" aria-live="polite">
+            <ol className="hint-reveal" aria-live="polite">
               <HintRow label="Concept" text={hint.concept} />
-              <HintRow label="Piece" text={hint.piece} accent={PIECE_HINT_ACCENT} />
-              <HintRow label="Move" text={hint.move} accent="var(--good)" />
+              <HintRow label="Piece" text={hint.piece} />
+              <HintRow label="Move" text={hint.move} />
             </ol>
           )}
           {playing && searching && (
@@ -466,14 +475,12 @@ export function CheckmateDrillPanel({
 }
 
 /** One revealed rung of the Hint Ladder; renders nothing while it is still hidden. */
-function HintRow({ label, text, accent }: { label: string; text: string | null; accent?: string }) {
+function HintRow({ label, text }: { label: string; text: string | null }) {
   if (!text) return null;
   return (
     <li className="flex items-baseline gap-2.5">
-      <span className="move-badge" style={{ borderColor: accent }}>
-        {label}
-      </span>
-      <span className="text-sm">{text}</span>
+      <span className="tag">{label}</span>
+      <span>{text}</span>
     </li>
   );
 }

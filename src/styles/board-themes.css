@@ -1,0 +1,75 @@
+/* Board Themes, selected by `data-board-theme` on <html> and shared by ChessBoard, MiniBoard and
+   the promotion picker. Walnut is the base palette. Coordinate colors keep at least 4.5:1 contrast
+   on plain squares (translucent last-move/selected highlights can drop that to ~3:1 on the darker
+   boards); highlight and rim colors mirror src/domain/appearance.ts. */
+
+:root {
+  /* Hint Ladder amber stays the same on every Board Theme. */
+  --board-hint: #e5a93c;
+  /* Light coordinates on dark squares keep a dark halo so they stay legible under the translucent
+     last-move/selected highlights. */
+  --board-coord-halo: 0 0 2px rgb(0 0 0 / 0.65), 0 1px 1px rgb(0 0 0 / 0.5);
+}
+
+:root,
+:root[data-board-theme='walnut'] {
+  --board-light: #dfc398;
+  --board-dark: #9c6b4d;
+  --board-coord-on-light: #4a2f1c;
+  --board-coord-on-dark: #ffffff;
+  --board-highlight: #f0bc61;
+  --board-last-move: rgba(240, 188, 97, 0.36);
+  --board-selected: rgba(240, 188, 97, 0.48);
+  --board-move-dest: rgba(48, 38, 21, 0.45);
+  --board-border: #b28160;
+}
+
+:root[data-board-theme='royal-plum'] {
+  --board-light: #e6e1ec;
+  --board-dark: #796891;
+  --board-coord-on-light: #443559;
+  --board-coord-on-dark: #ffffff;
+  --board-highlight: #dcc18f;
+  --board-last-move: rgba(220, 193, 143, 0.36);
+  --board-selected: rgba(220, 193, 143, 0.48);
+  --board-move-dest: rgba(35, 24, 52, 0.45);
+  --board-border: #a08bae;
+}
+
+:root[data-board-theme='tournament-green'] {
+  --board-light: #eeeed2;
+  --board-dark: #769656;
+  --board-coord-on-light: #3d5526;
+  --board-coord-on-dark: #10190a;
+  --board-coord-halo: none;
+  --board-highlight: #deda67;
+  --board-last-move: rgba(222, 218, 103, 0.42);
+  --board-selected: rgba(222, 218, 103, 0.56);
+  --board-move-dest: rgba(20, 45, 10, 0.42);
+  --board-border: #9caa72;
+}
+
+:root[data-board-theme='slate-blue'] {
+  --board-light: #dee3e6;
+  --board-dark: #8ca2ad;
+  --board-coord-on-light: #33505e;
+  --board-coord-on-dark: #10212a;
+  --board-coord-halo: none;
+  --board-highlight: #efd099;
+  --board-last-move: rgba(239, 208, 153, 0.42);
+  --board-selected: rgba(239, 208, 153, 0.56);
+  --board-move-dest: rgba(16, 36, 48, 0.42);
+  --board-border: #9ab0bb;
+}
+
+:root[data-board-theme='charcoal-marble'] {
+  --board-light: #d8d5cf;
+  --board-dark: #6f6b64;
+  --board-coord-on-light: #3b3832;
+  --board-coord-on-dark: #ffffff;
+  --board-highlight: #d3b494;
+  --board-last-move: rgba(211, 180, 148, 0.36);
+  --board-selected: rgba(211, 180, 148, 0.48);
+  --board-move-dest: rgba(24, 22, 18, 0.45);
+  --board-border: #8c8378;
+}

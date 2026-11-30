@@ -2,8 +2,12 @@ import { create } from 'zustand';
 import {
   DEFAULT_USER_PREFERENCES,
   WORKSPACE_IDS,
+  resolveBoardTheme,
+  type AppThemeId,
   type BoardOrientation,
+  type BoardThemeId,
   type CrossModeHandoff,
+  type PieceSetId,
   type ThemeMode,
   type UserPreferences,
   type WorkspaceId,
@@ -18,10 +22,18 @@ export function parseWorkspaceFromHash(hash: string): WorkspaceId {
   return 'training-hub';
 }
 
-export function applyThemeToDocument(theme: ThemeMode): void {
-  if (typeof document !== 'undefined') {
-    document.documentElement.dataset.theme = theme;
+/** Mirror the Appearance preferences onto `<html>`, where the stylesheets read them. */
+export function applyAppearanceToDocument(
+  prefs: Pick<UserPreferences, 'theme' | 'appTheme' | 'boardTheme' | 'pieceSet'>,
+): void {
+  if (typeof document === 'undefined') {
+    return;
   }
+  const { dataset } = document.documentElement;
+  dataset.theme = prefs.theme;
+  dataset.appTheme = prefs.appTheme;
+  dataset.boardTheme = resolveBoardTheme(prefs.appTheme, prefs.boardTheme);
+  dataset.pieceSet = prefs.pieceSet;
 }
 
 export interface AppStoreState {
@@ -36,6 +48,13 @@ export interface AppStoreState {
   hydratePreferences: () => Promise<void>;
   updatePreferences: (patch: Partial<UserPreferences>) => Promise<void>;
   toggleTheme: () => Promise<void>;
+  setColorMode: (theme: ThemeMode) => Promise<void>;
+  setAppTheme: (appTheme: AppThemeId) => Promise<void>;
+  /** Pass `null` to follow the App Theme's default Board Theme again. */
+  setBoardTheme: (boardTheme: BoardThemeId | null) => Promise<void>;
+  setPieceSet: (pieceSet: PieceSetId) => Promise<void>;
+  /** Pass `null` to let the viewport width decide again. */
+  setSidebarCollapsed: (collapsed: boolean | null) => Promise<void>;
   setShowCoordinates: (show: boolean) => Promise<void>;
   setShowSquareCoordinates: (show: boolean) => Promise<void>;
   setSoundEnabled: (enabled: boolean) => Promise<void>;
@@ -56,7 +75,7 @@ function getInitialPreferences(): UserPreferences {
     return { ...DEFAULT_USER_PREFERENCES };
   }
   const prefs = readStoredPreferencesSync();
-  applyThemeToDocument(prefs.theme);
+  applyAppearanceToDocument(prefs);
   return prefs;
 }
 
@@ -87,22 +106,42 @@ export const useAppStore = create<AppStoreState>((set, get) => ({
 
   async hydratePreferences() {
     const prefs = await getStorageRepository().getPreferences();
-    applyThemeToDocument(prefs.theme);
+    applyAppearanceToDocument(prefs);
     set({ preferences: prefs, hydrated: true });
   },
 
   async updatePreferences(patch) {
     const optimistic = { ...get().preferences, ...patch };
-    applyThemeToDocument(optimistic.theme);
+    applyAppearanceToDocument(optimistic);
     set({ preferences: optimistic });
     const persisted = await getStorageRepository().savePreferences(patch);
-    applyThemeToDocument(persisted.theme);
+    applyAppearanceToDocument(persisted);
     set({ preferences: persisted });
   },
 
   async toggleTheme() {
     const nextTheme: ThemeMode = get().preferences.theme === 'dark' ? 'light' : 'dark';
     await get().updatePreferences({ theme: nextTheme });
+  },
+
+  async setColorMode(theme) {
+    await get().updatePreferences({ theme });
+  },
+
+  async setAppTheme(appTheme) {
+    await get().updatePreferences({ appTheme });
+  },
+
+  async setBoardTheme(boardTheme) {
+    await get().updatePreferences({ boardTheme });
+  },
+
+  async setPieceSet(pieceSet) {
+    await get().updatePreferences({ pieceSet });
+  },
+
+  async setSidebarCollapsed(collapsed) {
+    await get().updatePreferences({ sidebarCollapsed: collapsed });
   },
 
   async setShowCoordinates(show) {
@@ -131,7 +170,7 @@ export const useAppStore = create<AppStoreState>((set, get) => ({
 }));
 
 export function resetAppStoreForTests(): void {
-  applyThemeToDocument(DEFAULT_USER_PREFERENCES.theme);
+  applyAppearanceToDocument(DEFAULT_USER_PREFERENCES);
   useAppStore.setState({
     activeWorkspace: 'training-hub',
     preferences: { ...DEFAULT_USER_PREFERENCES },

@@ -15,14 +15,49 @@ const AFTER_BXF7 = 'rn1qkbnr/ppp2B1p/3p2p1/4N3/4P3/2N5/PPPP1PPP/R1BbK2R b KQkq -
 
 afterEach(() => {
   vi.useRealTimers();
-  vi.restoreAllMocks();
 });
 
-it('scrubs Puzzle history with board controls and arrow keys and resumes the same attempt', async () => {
+it('marks the current Hint Ladder step and clears it on Next Puzzle', async ({
+  onTestFinished,
+}) => {
+  setStorageRepository(createMemoryStorage());
+  resetAppStoreForTests();
+  const random = vi.spyOn(Math, 'random').mockReturnValue(0);
+  onTestFinished(() => {
+    random.mockRestore();
+  });
+  await act(async () => {
+    render(<PuzzlesWorkspace />);
+  });
+  fireEvent.click(screen.getByRole('button', { name: 'Classic Puzzles' }));
+
+  const ladder = within(screen.getByRole('region', { name: 'Hint Ladder' }));
+  const steps = () => ladder.getByRole('group', { name: 'Hint steps' });
+  const currentSteps = () => Array.from(steps().querySelectorAll('[aria-current="step"]'));
+
+  for (const [button, step] of [
+    ['Hint: Concept', '1 Concept'],
+    ['Hint: Piece', '2 Piece'],
+    ['Hint: Move', '3 Move'],
+  ] as const) {
+    fireEvent.click(ladder.getByRole('button', { name: button }));
+    expect(currentSteps()).toEqual([within(steps()).getByText(step)]);
+  }
+
+  fireEvent.click(ladder.getByRole('button', { name: 'Next Puzzle' }));
+  expect(currentSteps()).toHaveLength(0);
+});
+
+it('scrubs Puzzle history with board controls and arrow keys and resumes the same attempt', async ({
+  onTestFinished,
+}) => {
   setStorageRepository(createMemoryStorage());
   resetAppStoreForTests();
   vi.useFakeTimers();
-  vi.spyOn(Math, 'random').mockReturnValue(0);
+  const random = vi.spyOn(Math, 'random').mockReturnValue(0);
+  onTestFinished(() => {
+    random.mockRestore();
+  });
   render(<PuzzlesWorkspace />);
   fireEvent.click(screen.getByRole('button', { name: 'Classic Puzzles' }));
   fireEvent.change(screen.getByRole('combobox', { name: 'Theme' }), {

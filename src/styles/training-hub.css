@@ -1,0 +1,374 @@
+/* Training Hub landing canvas and artwork. Artwork colours come from the `--art-*` tokens.
+   Layout follows the width of the canvas, not the viewport, so either rail width works. */
+
+.hub {
+  container: training-hub / inline-size;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 20px;
+}
+
+/* ---------- Hero ---------- */
+
+.hub-hero {
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 4px;
+  min-width: 0;
+  /* Room for focus rings and the hover lift inside the clipped canvas, without indenting the copy. */
+  margin-inline: -6px;
+  padding: 8px 6px 14px;
+}
+
+.hub-hero-copy {
+  display: grid;
+  justify-items: start;
+  gap: 14px;
+  min-width: 0;
+}
+
+.hub-title {
+  font-size: clamp(44px, 9cqi, 76px);
+  font-weight: 400;
+  letter-spacing: -0.035em;
+  line-height: 1;
+}
+
+.hub-lede {
+  max-width: 470px;
+  margin: 0;
+  color: var(--muted);
+  font-size: 16px;
+  line-height: 1.55;
+}
+
+.hub-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin-top: 8px;
+}
+
+.hub-actions > button {
+  min-height: 42px;
+  padding-inline: 18px;
+}
+
+/* ---------- Artwork ---------- */
+
+/* Narrow canvases: the pieces sit in their own row above the copy and never cover it. */
+.hub-art {
+  align-self: flex-end;
+  width: min(100%, 300px);
+  pointer-events: none;
+  user-select: none;
+}
+
+.hub-art svg {
+  display: block;
+  width: 100%;
+  height: auto;
+  opacity: var(--art-opacity);
+}
+
+/* Wider canvases: the pieces move behind the right side of the hero. */
+@container training-hub (min-width: 560px) {
+  /* At least as tall as the artwork, so the clipped canvas never crops a piece. */
+  .hub-hero {
+    min-height: max(280px, min(30cqi, 340px));
+  }
+
+  .hub-art {
+    position: absolute;
+    z-index: -1;
+    top: 50%;
+    right: 0;
+    width: min(54%, 610px);
+    translate: 0 -50%;
+  }
+
+  .hub-hero-copy {
+    max-width: 52%;
+  }
+}
+
+/* ---------- Card grid ---------- */
+
+.hub-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 16px;
+}
+
+@container training-hub (min-width: 680px) {
+  .hub-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .hub-card-wide:last-child {
+    grid-column: 1 / -1;
+  }
+}
+
+@container training-hub (min-width: 960px) {
+  .hub-grid {
+    grid-template-columns: repeat(6, minmax(0, 1fr));
+  }
+
+  .hub-card {
+    grid-column: span 2;
+  }
+
+  .hub-card-wide,
+  .hub-card-wide:last-child {
+    grid-column: span 3;
+  }
+}
+
+/* ---------- Cards: panel surface, recessed wells, raised controls ---------- */
+
+.hub-card {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-width: 0;
+  padding: 18px;
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: var(--card-radius);
+  box-shadow: var(--surface-sheen), var(--surface-shadow);
+}
+
+.hub-card-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.hub-card-head h2 {
+  font-size: 23px;
+  font-weight: 400;
+  letter-spacing: -0.015em;
+}
+
+.hub-tile {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 32px;
+  height: 32px;
+  border: 1px solid var(--line);
+  border-radius: var(--control-radius);
+  background: var(--raised);
+  color: var(--muted);
+}
+
+.hub-note {
+  margin: 0;
+  color: var(--muted);
+  font-size: 13px;
+}
+
+.hub-name {
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.hub-detail {
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 500;
+}
+
+.hub-list,
+.hub-chips,
+.hub-metrics,
+.hub-reviews,
+.hub-bots {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.hub-list,
+.hub-group {
+  display: grid;
+  gap: 8px;
+}
+
+.hub-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.hub-chip {
+  min-height: 30px;
+  padding: 4px 10px;
+  font-size: 12px;
+}
+
+.hub-count {
+  color: var(--muted);
+  font-family: var(--font-mono);
+  font-weight: 500;
+}
+
+/* The Browse links close each card and line up along the bottom of a row. */
+/* Layered with the control tiers, so the Ghost hover color still applies. */
+@layer components {
+  .hub-browse {
+    align-self: flex-start;
+    margin-top: auto;
+    margin-left: -10px;
+    padding-inline: 10px;
+    color: var(--accent-text);
+    font-size: 12px;
+  }
+}
+
+/* ---------- Progress ---------- */
+
+.hub-metrics {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.hub-metrics-pair {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+.hub-metric {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+  padding: 8px 10px;
+  border: 1px solid var(--line);
+  border-radius: var(--control-radius);
+  background: var(--well);
+}
+
+.hub-metric dt {
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.hub-metric dd,
+.hub-figure {
+  margin: 0;
+  font-family: var(--font-mono);
+  font-size: 19px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.2;
+}
+
+/* The figure reads above its label, while the term stays first for assistive technology. */
+.hub-metric dd {
+  order: -1;
+}
+
+.hub-meter {
+  display: block;
+  width: 100%;
+  height: 5px;
+  margin-top: 4px;
+  overflow: hidden;
+  border-radius: 999px;
+  background: var(--well);
+}
+
+.hub-metric .hub-meter {
+  background: var(--raised);
+}
+
+.hub-meter > span {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: var(--accent-indicator);
+}
+
+.hub-course {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  justify-items: start;
+  gap: 2px;
+  width: 100%;
+  padding-block: 9px;
+  text-align: left;
+}
+
+/* ---------- Recent Game Reviews ---------- */
+
+.hub-reviews {
+  display: grid;
+}
+
+.hub-review {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 12px;
+  padding-block: 10px;
+  border-top: 1px solid var(--line);
+}
+
+.hub-review:first-child {
+  border-top: 0;
+  padding-top: 0;
+}
+
+.hub-review-open {
+  display: grid;
+  flex: 1 1 220px;
+  gap: 2px;
+  min-width: 0;
+  padding: 4px 6px;
+  border: 0;
+  border-radius: var(--control-radius);
+  background: transparent;
+  text-align: left;
+  cursor: pointer;
+  transition: background-color var(--motion-control) ease;
+}
+
+.hub-review-open:hover {
+  background: var(--raised);
+}
+
+.hub-review-open:active {
+  background: var(--accent-soft);
+}
+
+.hub-review-open:hover .hub-name {
+  color: var(--accent-text);
+}
+
+/* ---------- Quick-Launch Bots ---------- */
+
+.hub-bots {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(128px, 1fr));
+  gap: 8px;
+}
+
+.hub-bot {
+  flex-direction: column;
+  gap: 5px;
+  width: 100%;
+  height: 100%;
+  padding: 12px 8px;
+  text-align: center;
+}
+
+.hub-bot svg {
+  color: var(--accent-text);
+}

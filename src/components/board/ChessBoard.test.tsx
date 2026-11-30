@@ -317,6 +317,29 @@ describe('on-board Move Classification badge', () => {
 });
 
 describe('PromotionPicker', () => {
+  it('renders promotion choices through the active Piece Set with the moving side’s color', () => {
+    render(
+      <PromotionPicker
+        color="black"
+        square="e1"
+        orientation="white"
+        onSelect={vi.fn()}
+        onCancel={vi.fn()}
+      />,
+    );
+
+    const picker = within(screen.getByRole('dialog', { name: 'Choose promotion piece' }));
+    for (const [name, role] of [
+      ['Queen', 'queen'],
+      ['Rook', 'rook'],
+      ['Bishop', 'bishop'],
+      ['Knight', 'knight'],
+    ]) {
+      const choice = picker.getByRole('button', { name: `Promote to ${name}` });
+      expect(choice.querySelector(`.cg-wrap piece.${role}.black`), name).toBeInTheDocument();
+    }
+  });
+
   it('lets the player choose an underpromotion piece (Knight) and cancels on Escape', async () => {
     const user = userEvent.setup();
     const onSelect = vi.fn();

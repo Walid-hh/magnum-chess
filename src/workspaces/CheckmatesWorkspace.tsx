@@ -173,7 +173,7 @@ export function CheckmatesWorkspace({
         </p>
       </div>
 
-      <section className="surface-card flex flex-wrap items-end gap-4" aria-label="Catalog filters">
+      <section className="surface-card filter-bar" aria-label="Catalog filters">
         <FilterGroup
           heading="Category"
           label="Filter by category"
@@ -190,7 +190,7 @@ export function CheckmatesWorkspace({
         />
         <button
           type="button"
-          className="quiet-btn"
+          className="secondary-btn"
           aria-pressed={filter.bookmarkedOnly}
           onClick={() => setFilter((prev) => ({ ...prev, bookmarkedOnly: !prev.bookmarkedOnly }))}
         >
@@ -232,14 +232,14 @@ function FilterGroup<T extends string>({
   onChange: (value: T) => void;
 }) {
   return (
-    <div className="grid min-w-0 gap-1.5">
+    <div className="filter-field">
       <span className="eyebrow">{heading}</span>
-      <div className="flex flex-wrap gap-1.5" role="group" aria-label={label}>
+      <div className="segmented segmented-wrap" role="group" aria-label={label}>
         {options.map((option) => (
           <button
             key={option.value}
             type="button"
-            className="quiet-btn"
+            className="segmented-btn"
             aria-pressed={value === option.value}
             onClick={() => onChange(option.value)}
           >
@@ -263,9 +263,9 @@ function PatternCard({ pattern, progress, onOpen, onToggleBookmark }: PatternCar
     progress?.drilledExerciseIds.includes(id),
   ).length;
   return (
-    <article className="surface-card grid content-between gap-3" aria-label={pattern.name}>
+    <article className="surface-card catalog-card" aria-label={pattern.name}>
       <div className="grid gap-3">
-        <figure className="course-thumbnail">
+        <figure className="course-thumbnail catalog-stage">
           <MiniBoard
             fen={pattern.thumbnail.fen}
             orientation={pattern.side}
@@ -274,7 +274,7 @@ function PatternCard({ pattern, progress, onOpen, onToggleBookmark }: PatternCar
           />
           <figcaption>{pattern.thumbnail.caption}</figcaption>
         </figure>
-        <div className="flex items-start justify-between gap-2">
+        <div className="flex items-center justify-between gap-2">
           <CheckmateTags pattern={pattern} progress={progress} />
           <PatternBookmarkButton
             patternName={pattern.name}
@@ -284,14 +284,21 @@ function PatternCard({ pattern, progress, onOpen, onToggleBookmark }: PatternCar
         </div>
         <h2 className="text-xl">{pattern.name}</h2>
         <p className="text-sm text-[var(--muted)]">{pattern.tagline}</p>
-        <p className="text-xs text-[var(--muted)]">
-          {progress?.learned ? 'Learned' : 'Not learned yet'} · {drilled} / {pattern.drill.length}{' '}
-          exercises drilled
-        </p>
       </div>
-      <button type="button" className="primary-btn justify-self-start" onClick={onOpen}>
-        Open Checkmate Pattern →
-      </button>
+      <div className="catalog-footer">
+        <div className="catalog-progress">
+          <div className="progress-track" aria-hidden="true">
+            <div style={{ width: `${(100 * drilled) / Math.max(1, pattern.drill.length)}%` }} />
+          </div>
+          <p>
+            {progress?.learned ? 'Learned' : 'Not learned yet'} · {drilled} / {pattern.drill.length}{' '}
+            exercises drilled
+          </p>
+        </div>
+        <button type="button" className="secondary-btn" onClick={onOpen}>
+          Open Checkmate Pattern →
+        </button>
+      </div>
     </article>
   );
 }
