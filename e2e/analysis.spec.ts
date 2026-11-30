@@ -75,6 +75,34 @@ test('reviews a PGN with Stockfish, opens a Retry Drill and restores the saved r
   await expect(page.getByRole('heading', { name: 'Retry Drill', exact: true })).toBeVisible();
 });
 
+test('gives Black harsh Game Review accuracy after hanging Scholar’s Mate', async ({ page }) => {
+  const errors: string[] = [];
+  await page.route('**/favicon.ico', (route) => route.fulfill({ status: 204 }));
+  page.on('pageerror', (error) => errors.push(error.message));
+  page.on('console', (message) => {
+    if (message.type() === 'error') errors.push(message.text());
+  });
+
+  await page.goto('/#/analysis');
+  await page
+    .getByLabel('Paste a PGN game or a FEN position')
+    .fill('1. e4 e5 2. Qh5 Nc6 3. Bc4 Nf6 4. Qxf7# 1-0');
+  await page.getByRole('button', { name: 'Load' }).click();
+
+  const summary = page.getByRole('region', { name: 'Game Review summary' });
+  const accuracy = summary.getByLabel('Black accuracy');
+  await expect(accuracy).toHaveText(/^\d+\.\d%$/, { timeout: 25_000 });
+  expect(Number.parseFloat(await accuracy.innerText())).toBeLessThanOrEqual(65);
+  const graph = page.getByRole('group', { name: 'Evaluation graph' });
+  await graph.getByRole('button', { name: /Nf6 \(Blunder,/ }).click();
+  await expect(
+    page
+      .getByRole('region', { name: 'Interactive chess board' })
+      .getByRole('img', { name: 'Blunder' }),
+  ).toBeVisible();
+  expect(errors).toEqual([]);
+});
+
 test('fits Stockfish Move Classification badges, coordinates and Player Bars on desktop and mobile', async ({
   page,
 }) => {

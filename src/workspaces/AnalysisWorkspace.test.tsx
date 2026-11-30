@@ -1,4 +1,5 @@
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { Chess } from 'chess.js';
 import { Chessground } from 'chessground';
 import type { Key } from 'chessground/types';
 import userEvent from '@testing-library/user-event';
@@ -349,6 +350,49 @@ describe('Analysis workspace', () => {
     ).toHaveLength(1);
   });
 
+  it('queues a newly classified Inaccuracy and accepts a strong alternative in Retry Drill', async () => {
+    const chess = new Chess();
+    chess.move('e4');
+    chess.move('e5');
+    const before = chess.fen();
+    chess.move('h4');
+    const played = chess.fen();
+    chess.undo();
+    chess.move('Nc3');
+    const alternative = chess.fen();
+    render(
+      <AnalysisWorkspace
+        engineFactory={() => new FakeEngineAdapter()}
+        reviewEngineFactory={() =>
+          new FakeEngineAdapter({
+            positions: {
+              [before]: [fakeLine(1, { cp: 0 }, ['g1f3'])],
+              [played]: [fakeLine(1, { cp: -50 }, ['g8f6'])],
+              [alternative]: [fakeLine(1, { cp: -35 }, ['g8f6'])],
+            },
+            fallback: [fakeLine(1, { cp: 0 }, ['a2a3'])],
+          })
+        }
+      />,
+    );
+
+    await loadPosition('1. e4 e5 2. h4 *');
+    const summary = await screen.findByRole('region', { name: 'Game Review summary' });
+    const accuracy = within(summary).getByLabelText('White accuracy');
+    expect(accuracy).toHaveTextContent(/^\d+\.\d%$/);
+    expect.soft(Number.parseFloat(accuracy.textContent ?? '')).toBeLessThanOrEqual(65);
+    expect
+      .soft(within(screen.getByLabelText('Move list')).queryByRole('img', { name: 'Inaccuracy' }))
+      .toBeInTheDocument();
+
+    clickButton('Start Retry Drill');
+    expect(screen.getByText(/You played/)).toHaveTextContent('You played 2. h4 (Inaccuracy)');
+    await act(async () => playBoardMove('b1', 'c3'));
+    await waitFor(() => {
+      expect(screen.getByRole('button', { name: 'Show Best' })).toBeDisabled();
+    });
+  });
+
   it('starts Game Review for a PGN with exactly one move', async () => {
     const user = userEvent.setup();
     renderWorkspace(new FakeEngineAdapter());
@@ -408,6 +452,7 @@ describe('Analysis workspace', () => {
 
     const summary = await screen.findByRole('region', { name: 'Game Review summary' });
     expect(within(summary).getByLabelText('Black accuracy')).toHaveTextContent('12.5%');
+    expect(await storage.getGameReview('saved-1')).toMatchObject({ blackAccuracy: 12.5 });
     expect(
       within(screen.getByLabelText('Move list')).getByRole('img', { name: 'Blunder' }),
     ).toBeInTheDocument();
@@ -430,6 +475,12 @@ describe('Analysis workspace', () => {
       'aria-valuetext',
       '+4.00 — White is better by 4.00 pawns',
     );
+
+    await user.click(screen.getByRole('button', { name: 'Run Game Review' }));
+    await waitFor(() => {
+      const rerun = screen.getByRole('region', { name: 'Game Review summary' });
+      expect(within(rerun).getByLabelText('Black accuracy')).toHaveTextContent('100.0%');
+    });
   });
 
   describe('Retry Drill', () => {
@@ -695,6 +746,29 @@ describe('Analysis workspace', () => {
         } finally {
           vi.useRealTimers();
         }
+      },
+    );
+
+    it.each([
+      { before: 0, after: -50, expected: 'Inaccuracy' },
+      { before: 1400, after: 900, expected: 'Blunder' },
+    ])(
+      'badges a live move from $before to $after cp as $expected',
+      async ({ before, after, expected }) => {
+        const chess = new Chess();
+        chess.move('h4');
+        const engine = new FakeEngineAdapter({
+          manual: true,
+          positions: {
+            [STARTING_FEN]: [fakeLine(1, { cp: before }, ['e2e4'])],
+            [chess.fen()]: [fakeLine(1, { cp: after }, ['e7e5'])],
+          },
+        });
+        renderWorkspace(engine);
+        await act(async () => engine.finish());
+        playBoardMove('h2', 'h4');
+        await act(async () => engine.finish());
+        expectBoardBadge(expected, 'h4');
       },
     );
 

@@ -16,6 +16,7 @@ export {
   type ClassificationCounts,
   type ClassifiedPly,
   type ClassifyContext,
+  type MoveAccuracyOptions,
   type PlyInput,
   type PreviousPly,
 } from './classify';
