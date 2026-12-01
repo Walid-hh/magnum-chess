@@ -187,6 +187,25 @@ describe('Live Drill Mode', () => {
     );
   });
 
+  it('rejects an engine hint that would repeat a position for the third time', async () => {
+    const fen = 'k7/8/8/2K5/2Q5/8/8/8 w - - 0 1';
+    const afterKb6 = 'k7/8/1K6/8/2Q5/8/8/8 b - -';
+    const engine: EngineAdapter = {
+      analyze: async () => [
+        { multipv: 1, depth: 11, score: { type: 'mate', value: 3 }, pv: ['c5b6'] },
+      ],
+      stop() {},
+      dispose() {},
+    };
+
+    await expect(
+      queryLiveDrillBestMove(engine, fen, {
+        role: 'hint',
+        positionCounts: { [afterKb6]: 2 },
+      }),
+    ).resolves.toBe('c4b5');
+  });
+
   it.each([
     {
       rule: 'avoids an immediate mate',

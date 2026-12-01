@@ -33,13 +33,6 @@
   --hint: #e5a93c;
   --hint-soft: rgba(229, 169, 60, 0.14);
   --hint-border: rgba(229, 169, 60, 0.45);
-
-  /* Aliases for styles that still use the earlier token names. */
-  --gold: var(--accent);
-  --on-gold: var(--on-accent);
-  --good: var(--success);
-  --bad: var(--danger);
-  --radius: var(--card-radius);
 }
 
 /* Warm ambient elevation in Light Color Mode. */
@@ -78,7 +71,6 @@
   --ink: #f4efe6;
   --ink-strong: #ffffff;
   --muted: #b6ac9f;
-  --muted-strong: #d3cabd;
 
   --accent: #5e38e8;
   --accent-hover: #7752ff;
@@ -113,7 +105,6 @@
   --ink: #241f18;
   --ink-strong: #120f0a;
   --muted: #665c50;
-  --muted-strong: #473f34;
 
   --accent: #4724d6;
   --accent-hover: #5d38f0;
@@ -148,7 +139,6 @@
   --ink: #f4efe6;
   --ink-strong: #ffffff;
   --muted: #b3a897;
-  --muted-strong: #d4c9b6;
 
   --accent: #d4a259;
   --accent-hover: #e6b972;
@@ -183,7 +173,6 @@
   --ink: #261f14;
   --ink-strong: #130f08;
   --muted: #665a47;
-  --muted-strong: #473d2e;
 
   --accent: #8c5a1f;
   --accent-hover: #9e6828;
@@ -218,7 +207,6 @@
   --ink: #eef1f6;
   --ink-strong: #ffffff;
   --muted: #a4acba;
-  --muted-strong: #c8cfda;
 
   --accent: #3b82f6;
   --accent-hover: #5c99ff;
@@ -253,7 +241,6 @@
   --ink: #171d27;
   --ink-strong: #080c13;
   --muted: #535e70;
-  --muted-strong: #374051;
 
   --accent: #2563eb;
   --accent-hover: #2b6bef;
@@ -288,7 +275,6 @@
   --ink: #eef2ec;
   --ink-strong: #ffffff;
   --muted: #a2ada4;
-  --muted-strong: #c9d3ca;
 
   --accent: #2f9e66;
   --accent-hover: #3fb67a;
@@ -323,7 +309,6 @@
   --ink: #1a2119;
   --ink-strong: #0a0f0a;
   --muted: #535e50;
-  --muted-strong: #384135;
 
   --accent: #1f7a4c;
   --accent-hover: #218253;

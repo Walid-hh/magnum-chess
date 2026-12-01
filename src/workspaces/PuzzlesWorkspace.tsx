@@ -112,10 +112,13 @@ export function PuzzlesWorkspace() {
     [hint],
   );
 
-  // Review Ply is local and non-mutating; it belongs to the session it was set
-  // on, so any new move, opponent reply, Retry or Next Puzzle snaps back to live.
-  const [review, setReview] = useState<{ session: PuzzleSession; ply: number } | null>(null);
-  const reviewPly = session && review?.session === session ? review.ply : null;
+  // Review Ply is local and non-mutating; it belongs to the move history it was set on,
+  // so any new move, opponent reply, Retry or Next Puzzle snaps back to live, while a
+  // hint leaves the viewed position alone.
+  const [review, setReview] = useState<{ history: PuzzleSession['history']; ply: number } | null>(
+    null,
+  );
+  const reviewPly = session && review?.history === session.history ? review.ply : null;
   const isViewingLive = reviewPly === null;
   const positions = useMemo(
     () => (session && !isViewingLive ? getPuzzleHistoryPositions(session) : null),
@@ -140,7 +143,7 @@ export function PuzzlesWorkspace() {
         const landed = target > 0 ? session.history[target - 1] : undefined;
         playChessSound(landed ? soundKindFromSan(landed.san) : 'move', preferences.soundEnabled);
       }
-      setReview(target >= totalPlies ? null : { session, ply: target });
+      setReview(target >= totalPlies ? null : { history: session.history, ply: target });
     },
     [preferences.soundEnabled, session, shownPly, totalPlies],
   );

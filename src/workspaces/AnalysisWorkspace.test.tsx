@@ -7,6 +7,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { STARTING_FEN, type GameReviewRecord } from '../domain';
 import { FakeEngineAdapter, fakeLine } from '../engine';
 import { ImportError, type GameImportAdapter, type ImportPlatform } from '../import';
+import { loadTrainingHubProgress } from '../hub/progressSummary';
 import * as sound from '../lib/sound';
 import { createMemoryStorage, setStorageRepository } from '../storage';
 import { resetAppStoreForTests, useAppStore } from '../store/useAppStore';
@@ -389,6 +390,9 @@ describe('Analysis workspace', () => {
 
     clickButton('Start Retry Drill');
     expect(screen.getByText(/You played/)).toHaveTextContent('You played 2. h4 (Inaccuracy)');
+    expect
+      .soft(within(screen.getByRole('region', { name: 'Retry Drill' })).getByText(/1 of 1/))
+      .not.toHaveTextContent(/\bmistake\b/i);
     await act(async () => playBoardMove('b1', 'c3'));
     await waitFor(() => {
       expect(screen.getByRole('button', { name: 'Show Best' })).toBeDisabled();
@@ -567,12 +571,12 @@ describe('Analysis workspace', () => {
       await user.click(screen.getByRole('button', { name: 'Show Best' }));
       const drill = screen.getByRole('region', { name: 'Retry Drill' });
       expect(within(drill).getByRole('status')).toHaveTextContent('The best move was e5.');
-      await user.click(screen.getByRole('button', { name: 'Next Mistake' }));
+      await user.click(screen.getByRole('button', { name: /^Next\b/ }));
       expect(screen.getByText(/You played/)).toHaveTextContent('You played 2... g5 (Blunder)');
 
       await user.click(screen.getByRole('button', { name: 'Finish Drill' }));
       const summary = screen.getByRole('region', { name: 'Retry Drill summary' });
-      expect(summary).toHaveTextContent('You fixed 0 of 2 mistakes.');
+      expect(summary).toHaveTextContent(/0 of 2/);
 
       await user.click(screen.getByRole('button', { name: 'Exit Drill' }));
       expect(screen.getByRole('region', { name: 'Game Review summary' })).toBeInTheDocument();
@@ -603,23 +607,108 @@ describe('Analysis workspace', () => {
       expect(boardBadge()).toBeNull();
     });
 
-    it('starts a Retry Drill straight from a Training Hub handoff', async () => {
+    it('resumes a partially solved Retry Drill on the first unsolved position from Training Hub', async () => {
+      setStorageRepository(
+        createMemoryStorage({ gameReviews: [{ ...drillReview, retryCompletedPlies: [2] }] }),
+      );
       useAppStore.getState().setHandoff({
         fen: STARTING_FEN,
         sourceWorkspace: 'training-hub',
-        reviewId: 'drill-1',
+        reviewId: drillReview.id,
         startRetryDrill: 'black',
       });
       renderWorkspace(new FakeEngineAdapter());
 
-      expect(await screen.findByText(/Mistake 1 of 2/)).toBeInTheDocument();
-      await waitFor(() =>
-        expect(screen.getByRole('region', { name: 'Interactive chess board' })).toHaveAttribute(
-          'data-orientation',
-          'black',
-        ),
-      );
+      const drill = await screen.findByRole('region', { name: 'Retry Drill' });
+      expect.soft(drill).toHaveTextContent(/1 of 1/);
+      expect
+        .soft(boardStage())
+        .toHaveAttribute(
+          'data-fen',
+          'rnbqkbnr/ppppp1pp/5p2/8/3PP3/8/PPP2PPP/RNBQKBNR b KQkq - 0 2',
+        );
+      await waitFor(() => expect(boardStage()).toHaveAttribute('data-orientation', 'black'));
     });
+
+    it('persists an accepted solve and lowers Training Hub remaining progress on Exit Drill', async () => {
+      const storage = createMemoryStorage({ gameReviews: [drillReview] });
+      setStorageRepository(storage);
+      useAppStore.getState().setHandoff({
+        fen: STARTING_FEN,
+        sourceWorkspace: 'training-hub',
+        reviewId: drillReview.id,
+        startRetryDrill: 'black',
+      });
+      renderWorkspace(new FakeEngineAdapter());
+
+      const drill = await screen.findByRole('region', { name: 'Retry Drill' });
+      await act(async () => playBoardMove('e7', 'e5'));
+      expect(within(drill).getByRole('status')).toHaveTextContent("e5 is the engine's best move!");
+
+      await act(async () => clickButton('Exit Drill'));
+      expect.soft((await storage.getGameReview(drillReview.id))?.retryCompletedPlies).toEqual([2]);
+      const { recentReviews } = await loadTrainingHubProgress(storage);
+      expect(recentReviews[0]?.retryRemaining).toBe(1);
+    });
+
+    it('keeps a Retry Drill solve saved by another tab when saving its own', async () => {
+      const storage = createMemoryStorage({ gameReviews: [drillReview] });
+      setStorageRepository(storage);
+      useAppStore.getState().setHandoff({
+        fen: STARTING_FEN,
+        sourceWorkspace: 'training-hub',
+        reviewId: drillReview.id,
+        startRetryDrill: 'black',
+      });
+      renderWorkspace(new FakeEngineAdapter());
+      await screen.findByRole('region', { name: 'Retry Drill' });
+
+      await storage.saveGameReview({ ...drillReview, retryCompletedPlies: [4] });
+      await act(async () => playBoardMove('e7', 'e5'));
+
+      expect((await storage.getGameReview(drillReview.id))?.retryCompletedPlies).toEqual([2, 4]);
+    });
+
+    it('keeps a fresh FEN when an older Training Hub Game Review read resolves', async () => {
+      const storage = createMemoryStorage({ gameReviews: [drillReview] });
+      const saved = await storage.getGameReview(drillReview.id);
+      let release!: (review: GameReviewRecord | null) => void;
+      const pendingRead = new Promise<GameReviewRecord | null>((resolve) => {
+        release = resolve;
+      });
+      const read = vi.spyOn(storage, 'getGameReview').mockReturnValueOnce(pendingRead);
+      setStorageRepository(storage);
+      useAppStore.getState().setHandoff({
+        fen: STARTING_FEN,
+        sourceWorkspace: 'training-hub',
+        reviewId: drillReview.id,
+      });
+      renderWorkspace(new FakeEngineAdapter());
+
+      expect(read).toHaveBeenCalledWith(drillReview.id);
+      await loadPosition(QUEEN_SACRIFICE_FEN);
+      expect(boardStage()).toHaveAttribute('data-fen', QUEEN_SACRIFICE_FEN);
+      await act(async () => release(saved));
+
+      expect(boardStage()).toHaveAttribute('data-fen', QUEEN_SACRIFICE_FEN);
+    });
+  });
+
+  it('switches Analysis source tabs with ArrowRight while keeping the board position', async () => {
+    const user = userEvent.setup();
+    renderWorkspace(new FakeEngineAdapter());
+    await loadPosition('1. e4 *');
+    expect(currentFen()).toBe(STARTING_FEN);
+    const tabs = within(screen.getByRole('tablist', { name: 'Game source' }));
+    const paste = tabs.getByRole('tab', { name: 'Paste PGN / FEN' });
+    const importGames = tabs.getByRole('tab', { name: 'Import from Chess.com / Lichess' });
+    paste.focus();
+
+    await user.keyboard('{ArrowRight}');
+
+    expect.soft(importGames).toHaveFocus();
+    expect.soft(importGames).toHaveAttribute('aria-selected', 'true');
+    expect(currentFen()).toBe(STARTING_FEN);
   });
 
   describe('Import from Chess.com / Lichess', () => {
@@ -1168,7 +1257,7 @@ describe('Analysis workspace', () => {
 
     it.each([
       { order: 'avatars arrive before the Retry Drill finishes', slowSave: false },
-      { order: 'avatars arrive during the Retry Drill completion write', slowSave: true },
+      { order: 'avatars arrive during the Retry Drill solve write', slowSave: true },
     ])('preserves avatars and solved plies when $order', async ({ slowSave }) => {
       const storage = createMemoryStorage();
       const saveGameReview = vi.fn(storage.saveGameReview);
@@ -1193,7 +1282,19 @@ describe('Analysis workspace', () => {
       );
       await importAsBlack('chesscom');
       clickButton('Start Retry Drill');
-      if (!slowSave) await act(async () => releaseAvatars());
+      let releaseSave!: () => void;
+      const saveGate = new Promise<void>((resolve) => {
+        releaseSave = resolve;
+      });
+      if (slowSave) {
+        saveGameReview.mockClear();
+        saveGameReview.mockImplementationOnce(async (record, options) => {
+          await saveGate;
+          await storage.saveGameReview(record, options);
+        });
+      } else {
+        await act(async () => releaseAvatars());
+      }
       await act(async () => playBoardMove('e7', 'e5'));
       const expectedReview = expect.objectContaining({
         whiteAvatarUrl: avatarUrls.alice,
@@ -1211,22 +1312,13 @@ describe('Analysis workspace', () => {
         return;
       }
 
-      let releaseSave!: () => void;
-      const saveGate = new Promise<void>((resolve) => {
-        releaseSave = resolve;
-      });
-      saveGameReview.mockClear();
-      saveGameReview.mockImplementationOnce(async (record) => {
-        await saveGate;
-        await storage.saveGameReview(record);
-      });
-
       try {
         await act(async () => clickButton('Finish Drill'));
         expect(screen.getByRole('region', { name: 'Retry Drill summary' })).toBeInTheDocument();
         expect(saveGameReview).toHaveBeenNthCalledWith(
           1,
           expect.objectContaining({ retryCompletedPlies: [2] }),
+          { mergeRetryCompletedPlies: true },
         );
         await act(async () => releaseAvatars());
         expect(avatarSources().sort()).toEqual([avatarUrls.alice, avatarUrls.ben]);

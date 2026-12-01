@@ -1,5 +1,5 @@
 import { getBotProfile, type BotProfile } from '../bots';
-import { checkmateCatalog, type CheckmateCatalog } from '../checkmates';
+import { CHECKMATE_MANIFEST, type CheckmatePatternMeta } from '../checkmates/manifest';
 import type {
   CheckmateProgress,
   GameReviewRecord,
@@ -8,8 +8,11 @@ import type {
   Side,
   SkillLevel,
 } from '../domain';
-import { openingCatalog, type OpeningCatalog } from '../openings';
-import { filterPuzzles, PUZZLE_THEME_INFO, type PuzzlePack, type PuzzleTheme } from '../puzzles';
+// Manifests only: the full catalogs would put every Line and position in the landing bundle.
+import { OPENING_MANIFEST, type OpeningCourseMeta } from '../openings/manifest';
+import type { PuzzlePack } from '../puzzles/catalog';
+import { PUZZLE_MANIFEST } from '../puzzles/manifest';
+import type { PuzzleTheme } from '../puzzles/types';
 import { extractRetryDrillMoments, type RetryDrillSide } from '../review';
 import type { StorageRepository } from '../storage';
 
@@ -125,14 +128,16 @@ export const RECENT_REVIEW_LIMIT = 3;
 export const QUICK_LAUNCH_BOT_IDS: readonly string[] = ['casual-cal', 'club-clara', 'expert-elena'];
 
 /** Featured Puzzle themes offered as quick launches next to the Mixed and Classics packs. */
-export const FEATURED_PUZZLE_THEMES: readonly PuzzleTheme[] = ['fork', 'pin', 'backRankMate'];
+export const FEATURED_PUZZLE_THEMES: readonly PuzzleTheme[] = PUZZLE_MANIFEST.featuredThemes.map(
+  ({ theme }) => theme,
+);
 
 function summarizeOpeningCourses(
   progress: readonly OpeningProgress[],
-  catalog: OpeningCatalog,
+  catalog: readonly OpeningCourseMeta[],
 ): OpeningCoursesSummary {
   const byId = new Map(progress.map((item) => [item.courseId, item]));
-  const courses = catalog.list().map((course): CourseProgressSummary => {
+  const courses = catalog.map((course): CourseProgressSummary => {
     const item = byId.get(course.id);
     const learned = new Set(item?.completedLineIds);
     const drilled = new Set(item?.drilledLineIds);
@@ -141,9 +146,9 @@ function summarizeOpeningCourses(
       name: course.name,
       side: course.side,
       skillLevel: course.skillLevel,
-      totalLines: course.lines.length,
-      learnedLines: course.lines.filter((line) => learned.has(line.id)).length,
-      drilledLines: course.lines.filter((line) => drilled.has(line.id)).length,
+      totalLines: course.lineIds.length,
+      learnedLines: course.lineIds.filter((id) => learned.has(id)).length,
+      drilledLines: course.lineIds.filter((id) => drilled.has(id)).length,
       bookmarked: item?.bookmarked ?? false,
       ...(item?.lastStudiedAt ? { lastStudiedAt: item.lastStudiedAt } : {}),
     };
@@ -166,21 +171,21 @@ function summarizeOpeningCourses(
 
 function summarizeCheckmatePatterns(
   progress: readonly CheckmateProgress[],
-  catalog: CheckmateCatalog,
+  catalog: readonly CheckmatePatternMeta[],
 ): CheckmatePatternsSummary {
   const byId = new Map(progress.map((item) => [item.patternId, item]));
-  const patterns = catalog.list().map((pattern): CheckmatePatternProgressSummary => {
+  const patterns = catalog.map((pattern): CheckmatePatternProgressSummary => {
     const item = byId.get(pattern.id);
     const solved = new Set(item?.drilledExerciseIds);
-    const completedDrills = pattern.drill.filter(({ id }) => solved.has(id)).length;
+    const completedDrills = pattern.exerciseIds.filter((id) => solved.has(id)).length;
     return {
       patternId: pattern.id,
       name: pattern.name,
       skillLevel: pattern.skillLevel,
-      totalDrills: pattern.drill.length,
+      totalDrills: pattern.exerciseIds.length,
       completedDrills,
       learned: item?.learned ?? false,
-      drilled: pattern.drill.length > 0 && completedDrills === pattern.drill.length,
+      drilled: pattern.exerciseIds.length > 0 && completedDrills === pattern.exerciseIds.length,
       bookmarked: item?.bookmarked ?? false,
       ...(item?.lastStudiedAt ? { lastStudiedAt: item.lastStudiedAt } : {}),
     };
@@ -202,13 +207,13 @@ function summarizeCheckmatePatterns(
 function summarizePuzzles(stats: PuzzleStats): PuzzlesSummary {
   const totalSolved = stats.solvedClean + stats.solvedAssisted;
   const attempted = totalSolved + stats.failedAttempts;
-  const launch = (id: string, label: string, pack: PuzzlePack, theme: PuzzleTheme | 'all') => ({
-    id,
-    label,
-    pack,
-    theme,
-    count: filterPuzzles({ pack, theme, skillLevel: 'all' }).length,
-  });
+  const launch = (
+    id: string,
+    label: string,
+    pack: PuzzlePack,
+    theme: PuzzleTheme | 'all',
+    count: number,
+  ) => ({ id, label, pack, theme, count });
   return {
     solvedClean: stats.solvedClean,
     solvedAssisted: stats.solvedAssisted,
@@ -218,10 +223,10 @@ function summarizePuzzles(stats: PuzzleStats): PuzzlesSummary {
     currentStreak: stats.currentStreak,
     bestStreak: stats.bestStreak,
     quickLaunches: [
-      launch('mixed', 'Mixed', 'mixed', 'all'),
-      launch('classics', 'Classics', 'classics', 'all'),
-      ...FEATURED_PUZZLE_THEMES.map((theme) =>
-        launch(theme, PUZZLE_THEME_INFO[theme].label, 'mixed', theme),
+      launch('mixed', 'Mixed', 'mixed', 'all', PUZZLE_MANIFEST.totalCount),
+      launch('classics', 'Classics', 'classics', 'all', PUZZLE_MANIFEST.classicsCount),
+      ...PUZZLE_MANIFEST.featuredThemes.map(({ theme, label, count }) =>
+        launch(theme, label, 'mixed', theme, count),
       ),
     ],
   };
@@ -230,8 +235,7 @@ function summarizePuzzles(stats: PuzzleStats): PuzzlesSummary {
 function summarizeReview(review: GameReviewRecord): RecentGameReviewSummary {
   const count = (classification: string) =>
     review.moves.filter((move) => move.classification === classification).length;
-  const solved = new Set(review.retryCompletedPlies);
-  const remaining = extractRetryDrillMoments(review, 'both').filter((m) => !solved.has(m.ply));
+  const remaining = extractRetryDrillMoments(review, 'both', 'remaining');
   const sides = new Set(remaining.map((m) => m.side));
   return {
     id: review.id,
@@ -259,8 +263,8 @@ function summarizeReview(review: GameReviewRecord): RecentGameReviewSummary {
 /** Pure aggregation of stored local progress into the Training Hub cards. */
 export function summarizeTrainingHubProgress(
   input: TrainingHubProgressInput,
-  catalog: OpeningCatalog = openingCatalog,
-  checkmates: CheckmateCatalog = checkmateCatalog,
+  catalog: readonly OpeningCourseMeta[] = OPENING_MANIFEST,
+  checkmates: readonly CheckmatePatternMeta[] = CHECKMATE_MANIFEST,
 ): TrainingHubProgress {
   return {
     openings: summarizeOpeningCourses(input.openingProgress, catalog),

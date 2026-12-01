@@ -9,6 +9,7 @@ import { createMemoryStorage, setStorageRepository, type StorageRepository } fro
 import { resetAppStoreForTests, useAppStore } from '../store/useAppStore';
 import { OpeningCourseView } from './openings/OpeningCourseView';
 import { OpeningsWorkspace } from './OpeningsWorkspace';
+import { TrainingHubWorkspace } from './TrainingHubWorkspace';
 
 // Content contracts from tickets #18–#22. Keep the UI tests runnable before
 // the production types and authored content land.
@@ -134,6 +135,7 @@ describe('Openings workspace', () => {
       ]),
     );
 
+    screen.getByRole('region', { name: 'Italian Game Learn Mode board' }).focus();
     await user.keyboard('{ArrowUp}{ArrowRight}{ArrowRight}');
     await user.click(screen.getByRole('button', { name: /open in analysis/i }));
     const state = useAppStore.getState();
@@ -146,13 +148,14 @@ describe('Openings workspace', () => {
     });
   });
 
-  it('jumps to the end of the Model Game from the board controls', async () => {
+  it('jumps to checkmate in the Model Game and prevents sparring from that position', async () => {
     const user = userEvent.setup();
     render(<OpeningsWorkspace />);
 
     const italian = screen.getByRole('article', { name: 'Italian Game' });
     await user.click(within(italian).getByRole('button', { name: /open opening course/i }));
     await user.click(screen.getByRole('button', { name: 'Model Game' }));
+    expect(screen.getByRole('button', { name: 'Spar vs. Bot' })).toBeEnabled();
 
     const toolbar = screen.getByRole('toolbar', { name: 'Board controls' });
     const navigation = screen.getByRole('group', { name: 'Move navigation' });
@@ -162,6 +165,42 @@ describe('Openings workspace', () => {
 
     expect(screen.getByRole('region', { name: 'Move explanation' })).toHaveTextContent('20. Qf7#');
     expect(end).toBeDisabled();
+    await user.click(screen.getByRole('button', { name: 'Spar vs. Bot' }));
+
+    expect(useAppStore.getState().activeWorkspace).not.toBe('bots');
+  });
+
+  it('preserves the active Line position when clicking the selected Learn Mode control', async () => {
+    const user = userEvent.setup();
+    render(<OpeningsWorkspace />);
+    await openCourse(user, 'Italian Game');
+    await user.click(screen.getByRole('button', { name: 'Next move' }));
+    const explanation = screen.getByRole('region', { name: 'Move explanation' });
+    expect(explanation).toHaveTextContent('1. e4');
+
+    await user.click(screen.getByRole('button', { name: 'Learn Mode', pressed: true }));
+
+    expect(explanation).toHaveTextContent('1. e4');
+  });
+
+  it('resumes an Opening Course from Training Hub at the first unfinished Line', async () => {
+    const user = userEvent.setup();
+    await storage.saveOpeningProgress({
+      ...emptyOpeningProgress('italian-game'),
+      completedLineIds: ['giuoco-piano-c3-d4'],
+      drilledLineIds: ['giuoco-piano-c3-d4'],
+    });
+    const hub = render(<TrainingHubWorkspace />);
+    await user.click(await screen.findByRole('button', { name: 'Resume Italian Game' }));
+    hub.unmount();
+    render(<OpeningsWorkspace />);
+
+    await screen.findByRole('heading', { level: 1, name: 'Italian Game' });
+    const lines = within(screen.getByRole('group', { name: 'Lines' }));
+    expect(lines.getByRole('button', { name: 'Giuoco Pianissimo: slow build-up' })).toHaveAttribute(
+      'aria-pressed',
+      'true',
+    );
   });
 
   it('switches a Black Opening Course into Drill Mode with the board oriented to Black', async () => {

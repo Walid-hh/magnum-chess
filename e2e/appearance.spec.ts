@@ -228,6 +228,28 @@ test('fits the mobile shell and the Analysis Evaluation Bar at 390px', async ({ 
   await topBar.getByRole('button', { name: 'Appearance', exact: true }).click();
   const appearance = page.getByRole('dialog', { name: 'Appearance' });
   await expect(appearance).toBeVisible();
+  const popoverGeometry = await appearance.evaluate((dialog) => {
+    const tabbar = document.querySelector('.magnum-tabbar')!;
+    const boards = dialog.querySelector('.appearance-boards')!;
+    const dialogStyle = getComputedStyle(dialog);
+    const tabbarStyle = getComputedStyle(tabbar);
+    const boardColumns = getComputedStyle(boards).gridTemplateColumns.split(' ').filter(Boolean);
+    return {
+      isBodyChild: dialog.parentElement === document.body,
+      dialogZ: Number(dialogStyle.zIndex),
+      tabbarZ: Number(tabbarStyle.zIndex),
+      boardColumnCount: boardColumns.length,
+      overflows: dialog.scrollWidth > dialog.clientWidth,
+    };
+  });
+  expect(popoverGeometry).toEqual({
+    isBodyChild: true,
+    dialogZ: expect.any(Number),
+    tabbarZ: expect.any(Number),
+    boardColumnCount: 3,
+    overflows: false,
+  });
+  expect(popoverGeometry.dialogZ).toBeGreaterThan(popoverGeometry.tabbarZ);
   await appearance.getByRole('button', { name: 'Close Appearance' }).click();
 
   const meter = page.getByRole('meter', { name: 'Evaluation' });
@@ -245,4 +267,34 @@ test('fits the mobile shell and the Analysis Evaluation Bar at 390px', async ({ 
   });
   expect(left).toBeGreaterThanOrEqual(0);
   expect(right).toBeGreaterThanOrEqual(0);
+
+  // Verify Opening Course reference-card flush tab dividers (`p-0` over `@layer components`) and 390px 2×2 tabs.
+  await bottomBar.getByRole('button', { name: 'Openings', exact: true }).click();
+  await page
+    .getByRole('article', { name: 'Italian Game' })
+    .getByRole('button', { name: /open opening course/i })
+    .click();
+  const refTabs = page.locator('.ref-tabs').first();
+  await expect(refTabs).toBeVisible();
+  const refTabGeometry = await refTabs.evaluate((tabs) => {
+    const card = tabs.closest('.surface-card')!;
+    const cardStyle = getComputedStyle(card);
+    const cardRect = card.getBoundingClientRect();
+    const tabsRect = tabs.getBoundingClientRect();
+    const columns = getComputedStyle(tabs).gridTemplateColumns.split(' ').filter(Boolean).length;
+    return {
+      cardPaddingTop: parseFloat(cardStyle.paddingTop),
+      cardPaddingLeft: parseFloat(cardStyle.paddingLeft),
+      insetLeft: Math.round(tabsRect.left - (cardRect.left + card.clientLeft)),
+      columns,
+      overflows: tabs.scrollWidth > tabs.clientWidth,
+    };
+  });
+  expect(refTabGeometry).toEqual({
+    cardPaddingTop: 0,
+    cardPaddingLeft: 0,
+    insetLeft: 0,
+    columns: 2,
+    overflows: false,
+  });
 });

@@ -2,6 +2,7 @@ import { Chess } from 'chess.js';
 import { describe, expect, it } from 'vitest';
 import type { EvaluatedMove, GameReviewRecord, MoveClassification } from '../domain';
 import { FakeEngineAdapter, fakeLine } from '../engine';
+import { blackMistakesReview } from '../test/fixtures/gameReviews';
 import {
   createRetryDrill,
   evaluateRetryAttempt,
@@ -71,6 +72,18 @@ describe('Retry Drill moments', () => {
       expect(extractRetryDrillMoments(review(), side).map((m) => m.ply)).toEqual(plies);
     },
   );
+
+  it('omits solved plies when resuming and includes them when explicitly replaying all', () => {
+    const savedReview = blackMistakesReview({ retryCompletedPlies: [2] });
+    const extractQueue: (
+      review: GameReviewRecord,
+      side: 'black',
+      mode: 'remaining' | 'all',
+    ) => RetryDrillMoment[] = extractRetryDrillMoments;
+
+    expect(extractQueue(savedReview, 'black', 'all').map(({ ply }) => ply)).toEqual([2, 4]);
+    expect(extractQueue(savedReview, 'black', 'remaining').map(({ ply }) => ply)).toEqual([4]);
+  });
 
   it('starts each moment from the position before the mistake', () => {
     const [moment] = extractRetryDrillMoments(review(), 'black');

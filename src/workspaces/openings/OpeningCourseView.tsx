@@ -7,6 +7,7 @@ import {
   useState,
   type KeyboardEvent,
 } from 'react';
+import { Chess } from 'chess.js';
 import { ArrowLeft, CheckCircle2, Microscope, Swords, Target } from 'lucide-react';
 import { ChessBoard, type NavigationDirection } from '../../components/board';
 import { soundKindFromSan } from '../../components/board/boardLogic';
@@ -47,6 +48,24 @@ const MODE_EYEBROW: Record<CourseMode, string> = {
   'model-game': 'Learn Mode · Model Game',
 };
 
+/** The first Line not yet both learned and drilled, or the first Line when none is left. */
+function resumeLineId(course: OpeningCourse, progress: OpeningProgress | undefined): string {
+  const unfinished = course.lines.find(
+    (line) =>
+      !progress?.completedLineIds.includes(line.id) || !progress.drilledLineIds.includes(line.id),
+  );
+  return (unfinished ?? course.lines[0])?.id ?? '';
+}
+
+/** Why a Bot match cannot start after these moves, or null while the game can still be played. */
+function finishedGameReason(plies: OpeningSession['plies']): string | null {
+  const chess = new Chess();
+  for (const ply of plies) chess.move(ply.san);
+  if (!chess.isGameOver()) return null;
+  const outcome = chess.isCheckmate() ? 'checkmate' : chess.isStalemate() ? 'stalemate' : 'a draw';
+  return `This position is already ${outcome}, so there is no game left to play against a Bot.`;
+}
+
 export interface OpeningCourseViewProps {
   course: OpeningCourse;
   progress?: OpeningProgress;
@@ -74,16 +93,54 @@ export function OpeningCourseView({
   const setShowSquareCoordinates = useAppStore((s) => s.setShowSquareCoordinates);
   const setSoundEnabled = useAppStore((s) => s.setSoundEnabled);
   const navigateWithHandoff = useAppStore((s) => s.navigateWithHandoff);
+  const savedCoursePosition = useAppStore((s) => s.openingCoursePositions[course.id]);
+  const setOpeningCoursePosition = useAppStore((s) => s.setOpeningCoursePosition);
 
+  const hasValidSavedPosition = Boolean(
+    savedCoursePosition &&
+    savedCoursePosition.ply > 0 &&
+    course.lines.some((line) => line.id === savedCoursePosition.lineId),
+  );
   const [mode, setMode] = useState<CourseMode>('learn');
-  const [lineId, setLineId] = useState(course.lines[0]?.id ?? '');
-  const [session, setSession] = useState(() => createOpeningSession(course));
+  const [lineId, setLineId] = useState(() =>
+    hasValidSavedPosition ? savedCoursePosition!.lineId : resumeLineId(course, progress),
+  );
+  const [session, setSession] = useState(() => {
+    const initial = createOpeningSession(course, { kind: 'line', lineId });
+    return hasValidSavedPosition ? goToPly(initial, savedCoursePosition!.ply) : initial;
+  });
+  /** True until saved progress arrives or the player picks a position, whichever comes first. */
+  const [awaitingProgress, setAwaitingProgress] = useState(
+    () => !progress && !hasValidSavedPosition,
+  );
   const [orientation, setOrientation] = useState<BoardOrientation>(course.side);
   const [referenceTab, setReferenceTab] = useState<ReferenceTab>('plan');
   const [quizFilter, setQuizFilter] = useState<QuizLineFilter>('all');
   const [focusQuizFilter, setFocusQuizFilter] = useState(false);
 
+  // Saved progress can load after the course opens: resume there unless the player already moved.
+  if (awaitingProgress && progress) {
+    setAwaitingProgress(false);
+    const resumed = resumeLineId(course, progress);
+    if (resumed !== lineId) {
+      setLineId(resumed);
+      setSession(createOpeningSession(course, { kind: 'line', lineId: resumed }));
+    }
+  }
+
+  // Remember the player's current Learn Mode line + ply in session state so reopening/resuming
+  // the Opening Course never resets an in-progress Line back to move zero.
+  useEffect(() => {
+    if (session.source.kind === 'line') {
+      setOpeningCoursePosition(course.id, { lineId: session.source.lineId, ply: session.ply });
+    }
+  }, [course.id, session.source, session.ply, setOpeningCoursePosition]);
+
   const view = getSessionView(session);
+  const sparBlockedReason = useMemo(
+    () => finishedGameReason(session.plies.slice(0, session.ply)),
+    [session.plies, session.ply],
+  );
   const learnedLineIds = useMemo(
     () => new Set(progress?.completedLineIds ?? []),
     [progress?.completedLineIds],
@@ -123,7 +180,9 @@ export function OpeningCourseView({
   };
 
   const selectMode = (next: CourseMode) => {
-    if (next === 'quiz' && mode !== 'quiz') startQuiz('all');
+    if (next === mode) return;
+    setAwaitingProgress(false);
+    if (next === 'quiz') startQuiz('all');
     setMode(next);
     if (next === 'model-game') {
       setSession(createOpeningSession(course, { kind: 'model-game' }));
@@ -133,6 +192,7 @@ export function OpeningCourseView({
   };
 
   const selectLine = (nextLineId: string) => {
+    setAwaitingProgress(false);
     setLineId(nextLineId);
     if (mode === 'learn') {
       setSession(createOpeningSession(course, { kind: 'line', lineId: nextLineId }));
@@ -154,6 +214,7 @@ export function OpeningCourseView({
 
   const handleNavigate = useCallback(
     (direction: NavigationDirection) => {
+      setAwaitingProgress(false);
       if (direction === 'prev' || direction === 'next') {
         playStepSound(navigateSession(session, direction));
       }
@@ -163,6 +224,7 @@ export function OpeningCourseView({
   );
 
   const selectPly = (ply: number) => {
+    setAwaitingProgress(false);
     playStepSound(goToPly(session, ply));
     setSession((current) => goToPly(current, ply));
   };
@@ -402,7 +464,13 @@ export function OpeningCourseView({
             )}
 
             <div className="flex flex-wrap gap-2 border-t border-[var(--line)] pt-3">
-              <button type="button" className="quiet-btn" onClick={() => handoffTo('bots')}>
+              <button
+                type="button"
+                className="quiet-btn"
+                disabled={sparBlockedReason !== null}
+                title={sparBlockedReason ?? undefined}
+                onClick={() => handoffTo('bots')}
+              >
                 <Swords size={15} aria-hidden="true" />
                 <span>Spar vs. Bot</span>
               </button>

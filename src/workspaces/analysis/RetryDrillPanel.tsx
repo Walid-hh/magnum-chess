@@ -1,4 +1,4 @@
-import { ArrowRight, Eye, Lightbulb, LogOut, RotateCcw, Target } from 'lucide-react';
+import { ArrowRight, Eye, Lightbulb, LogOut, Repeat, RotateCcw, Target } from 'lucide-react';
 import { moveNumberLabel } from '../../analysis';
 import {
   currentRetryMoment,
@@ -22,22 +22,26 @@ export function RetryDrillPanel({ controller }: RetryDrillPanelProps) {
   const solved = isCurrentMomentSolved(state);
   const attempt = state.lastAttempt;
   const isLast = state.index === state.moments.length - 1;
+  const skipsSolved = controller.totalPositions > state.moments.length;
 
   return (
     <section className="surface-card retry-drill grid gap-3" aria-labelledby="retry-drill-heading">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div>
           <span className="eyebrow">
-            {complete ? 'Drill complete' : `Mistake ${state.index + 1} of ${state.moments.length}`}
+            {complete ? 'Drill complete' : `Position ${state.index + 1} of ${state.moments.length}`}
           </span>
           <h2 id="retry-drill-heading" className="text-xl">
             Retry Drill
           </h2>
         </div>
-        <button type="button" className="secondary-btn" onClick={controller.exit}>
-          <LogOut size={15} aria-hidden="true" />
-          <span>Exit Drill</span>
-        </button>
+        <div className="flex flex-wrap gap-2">
+          {!complete && skipsSolved && <ReplayAllButton onClick={controller.replayAll} />}
+          <button type="button" className="secondary-btn" onClick={controller.exit}>
+            <LogOut size={15} aria-hidden="true" />
+            <span>Exit Drill</span>
+          </button>
+        </div>
       </div>
 
       {complete ? (
@@ -125,13 +129,22 @@ export function RetryDrillPanel({ controller }: RetryDrillPanelProps) {
                 onClick={controller.next}
               >
                 <ArrowRight size={15} aria-hidden="true" />
-                <span>{isLast ? 'Finish Drill' : 'Next Mistake'}</span>
+                <span>{isLast ? 'Finish Drill' : 'Next Position'}</span>
               </button>
             </div>
           </>
         )
       )}
     </section>
+  );
+}
+
+function ReplayAllButton({ onClick }: { onClick: () => void }) {
+  return (
+    <button type="button" className="secondary-btn" onClick={onClick}>
+      <Repeat size={15} aria-hidden="true" />
+      <span>Replay All</span>
+    </button>
   );
 }
 
@@ -143,7 +156,8 @@ function RetryDrillSummaryView({ controller }: RetryDrillPanelProps) {
       <p className="flex items-center gap-2 text-sm">
         <Target size={16} aria-hidden="true" />
         <span>
-          You fixed <strong>{summary.solved}</strong> of <strong>{summary.total}</strong> mistakes.
+          You solved <strong>{summary.solved}</strong> of <strong>{summary.total}</strong>{' '}
+          {summary.total === 1 ? 'position' : 'positions'}.
         </span>
       </p>
       <dl className="retry-summary text-sm">
@@ -156,6 +170,9 @@ function RetryDrillSummaryView({ controller }: RetryDrillPanelProps) {
         <dt>Skipped</dt>
         <dd>{summary.skipped}</dd>
       </dl>
+      <div>
+        <ReplayAllButton onClick={controller.replayAll} />
+      </div>
     </div>
   );
 }

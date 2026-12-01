@@ -16,6 +16,8 @@ import {
 /** Search limits: whichever is reached first, so replies stay quick on slow devices. */
 const LIVE_SEARCH_DEPTH = 11;
 const LIVE_SEARCH_MOVETIME_MS = 150;
+/** Ranked lines for a hint, leaving alternatives when the best move would repeat. */
+const LIVE_HINT_MULTI_PV = 3;
 
 const PIECE_VALUES = { p: 1, n: 3, b: 3, r: 5, q: 9, k: 0 } as const;
 
@@ -26,7 +28,7 @@ export interface LiveDrillQueryOptions {
   /** Picks the fallback; when omitted it is guessed from the material balance. */
   role?: LiveDrillQueryRole;
   signal?: AbortSignal;
-  /** Occurrences of each position in this attempt, so fallback hints avoid repetition. */
+  /** Occurrences of each position in this attempt, so hints avoid repetition. */
   positionCounts?: Readonly<Record<string, number>>;
 }
 
@@ -233,11 +235,22 @@ export function resolveLiveDrillHintFromUci(
   }
 }
 
+/** Whether the legal move `uci` would bring up a position for the third time. */
+function completesRepetition(
+  fen: string,
+  uci: string,
+  positionCounts: Readonly<Record<string, number>>,
+): boolean {
+  const after = new Chess(fen).move(parseUciMove(uci)!).after;
+  return (positionCounts[positionKey(after)] ?? 0) >= 2;
+}
+
 /**
  * The best UCI move for the side to move: the defender's reply or the player's hint.
  * Uses full-strength Stockfish, falling back to the deterministic choice for `role` when
- * there is no engine or it fails. A bare `AbortSignal` may be passed instead of options.
- * Aborting the signal stops the search and resolves with null.
+ * there is no engine or it fails. Unless defending, it takes the highest-ranked engine move
+ * that does not complete a threefold repetition, or else the fallback. A bare `AbortSignal`
+ * may be passed instead of options. Aborting the signal stops the search and resolves with null.
  */
 export async function queryLiveDrillBestMove(
   engine: EngineAdapter | null,
@@ -248,7 +261,8 @@ export async function queryLiveDrillBestMove(
     signalOrOptions && 'aborted' in signalOrOptions
       ? { signal: signalOrOptions }
       : (signalOrOptions ?? {});
-  const { signal } = options;
+  const { signal, role, positionCounts = {} } = options;
+  const defending = role === 'defender';
   if (signal?.aborted) return null;
   if (engine) {
     const stop = () => engine.stop();
@@ -257,11 +271,18 @@ export async function queryLiveDrillBestMove(
       const lines = await engine.analyze(fen, {
         depth: LIVE_SEARCH_DEPTH,
         movetime: LIVE_SEARCH_MOVETIME_MS,
-        multiPv: 1,
+        multiPv: defending ? 1 : LIVE_HINT_MULTI_PV,
         uciOptions: { UCI_LimitStrength: false, 'Skill Level': 20 },
       });
-      const uci = lines[0]?.pv[0];
-      if (!signal?.aborted && uci && resolveLiveDrillHintFromUci(fen, uci)) {
+      const uci = lines
+        .map((line) => line.pv[0])
+        .find(
+          (move) =>
+            move !== undefined &&
+            resolveLiveDrillHintFromUci(fen, move) !== null &&
+            (defending || !completesRepetition(fen, move, positionCounts)),
+        );
+      if (!signal?.aborted && uci) {
         return uci;
       }
     } catch {

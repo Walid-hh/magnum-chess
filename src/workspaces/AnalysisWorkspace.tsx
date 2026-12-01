@@ -40,6 +40,7 @@ import {
   type NavigationDirection,
 } from '../components/board';
 import { soundKindFromSan } from '../components/board/boardLogic';
+import { Tabs, type TabOption } from '../components/ui/Tabs';
 import {
   isTrustedChesscomAvatarUrl,
   type BoardArrow,
@@ -74,7 +75,6 @@ import {
   retryDrillHint,
   retryDrillSides,
   type RetryDrillSide,
-  type RetryDrillSummary,
 } from '../review';
 import { getStorageRepository } from '../storage';
 import { useAppStore } from '../store/useAppStore';
@@ -123,6 +123,27 @@ export interface AnalysisWorkspaceProps {
 const defaultGameImportAdapter = createGameImportAdapter();
 
 type LoaderTab = 'paste' | 'import';
+
+const LOADER_TABS: ReadonlyArray<TabOption<LoaderTab>> = [
+  {
+    value: 'paste',
+    label: (
+      <>
+        <Upload size={15} aria-hidden="true" />
+        <span>Paste PGN / FEN</span>
+      </>
+    ),
+  },
+  {
+    value: 'import',
+    label: (
+      <>
+        <CloudDownload size={15} aria-hidden="true" />
+        <span>Import from Chess.com / Lichess</span>
+      </>
+    ),
+  },
+];
 
 type PlayerAvatars = Partial<Record<Side, string>>;
 
@@ -229,19 +250,18 @@ export function AnalysisWorkspace({
   const liveBrilliantEligibleRef = useRef(false);
   const storage = useMemo(() => getStorageRepository(), []);
   const gameReview = useGameReview(reviewEngineFactory, storage);
-  const {
-    open: openReview,
-    openById: openReviewById,
-    close: closeReview,
-    patch: patchReview,
-    run: runReview,
-  } = gameReview;
+  /**
+   * Bumped whenever the game on the board is replaced (and on unmount), so a saved Game Review
+   * still being read never overwrites a newer position.
+   */
+  const loadGenerationRef = useRef(0);
+  const { open: openReview, close: closeReview, patch: patchReview, run: runReview } = gameReview;
 
-  /** Remember which mistakes were fixed so the Training Hub can track Retry Drill progress. */
-  const handleDrillComplete = useCallback(
-    (review: GameReviewRecord, summary: RetryDrillSummary) => {
+  /** Remember which positions were solved so the Training Hub can track Retry Drill progress. */
+  const handleDrillSolved = useCallback(
+    (review: GameReviewRecord, solvedPlies: number[]) => {
       void patchReview(review, (base) => {
-        const plies = new Set([...base.retryCompletedPlies, ...summary.solvedPlies]);
+        const plies = new Set([...base.retryCompletedPlies, ...solvedPlies]);
         return {
           ...base,
           retryCompletedPlies: [...plies].sort((a, b) => a - b),
@@ -251,7 +271,7 @@ export function AnalysisWorkspace({
     },
     [patchReview],
   );
-  const retryDrill = useRetryDrill(reviewEngineFactory, handleDrillComplete);
+  const retryDrill = useRetryDrill(reviewEngineFactory, handleDrillSolved);
   const { start: startDrill, exit: exitDrill } = retryDrill;
   const drillState = retryDrill.state;
   const drillMoment = drillState ? currentRetryMoment(drillState) : null;
@@ -267,9 +287,16 @@ export function AnalysisWorkspace({
   }, [engineFactory]);
 
   useEffect(() => () => avatarRequestRef.current?.abort(), []);
+  useEffect(
+    () => () => {
+      loadGenerationRef.current += 1;
+    },
+    [],
+  );
 
   /** Forget everything tied to the replaced game. Node ids repeat between trees. */
   const resetGameSession = useCallback(() => {
+    loadGenerationRef.current += 1;
     avatarRequestRef.current?.abort();
     avatarRequestRef.current = null;
     setAvatars({});
@@ -356,11 +383,19 @@ export function AnalysisWorkspace({
     if (handoff.reviewId) {
       const { reviewId, startRetryDrill } = handoff;
       clearHandoff();
-      void openReviewById(reviewId).then((review) => {
-        if (!review) return;
-        showReview(review);
-        if (startRetryDrill) handleStartDrill(review, startRetryDrill);
-      });
+      const generation = ++loadGenerationRef.current;
+      void storage
+        .getGameReview(reviewId)
+        .catch(() => null)
+        .then((review) => {
+          if (loadGenerationRef.current !== generation) return;
+          if (!review) {
+            setInputError('That saved Game Review could not be found.');
+            return;
+          }
+          showReview(review);
+          if (startRetryDrill) handleStartDrill(review, startRetryDrill);
+        });
       return;
     }
     const { state, error } = stateFromHandoff(handoff);
@@ -388,7 +423,7 @@ export function AnalysisWorkspace({
   }, [
     handoff,
     clearHandoff,
-    openReviewById,
+    storage,
     showReview,
     handleStartDrill,
     exitDrill,
@@ -811,32 +846,14 @@ export function AnalysisWorkspace({
           Load a game
         </h2>
       </div>
-      <div className="ref-tabs ref-tabs-inline" role="tablist" aria-label="Game source">
-        <button
-          type="button"
-          role="tab"
-          id="loader-tab-paste"
-          className="ref-tab"
-          aria-selected={loaderTab === 'paste'}
-          aria-controls="loader-panel-paste"
-          onClick={() => setLoaderTab('paste')}
-        >
-          <Upload size={15} aria-hidden="true" />
-          <span>Paste PGN / FEN</span>
-        </button>
-        <button
-          type="button"
-          role="tab"
-          id="loader-tab-import"
-          className="ref-tab"
-          aria-selected={loaderTab === 'import'}
-          aria-controls="loader-panel-import"
-          onClick={() => setLoaderTab('import')}
-        >
-          <CloudDownload size={15} aria-hidden="true" />
-          <span>Import from Chess.com / Lichess</span>
-        </button>
-      </div>
+      <Tabs
+        tabs={LOADER_TABS}
+        value={loaderTab}
+        onChange={setLoaderTab}
+        idPrefix="loader"
+        aria-label="Game source"
+        className="ref-tabs ref-tabs-inline"
+      />
       <form
         className="grid gap-3"
         onSubmit={handleLoad}

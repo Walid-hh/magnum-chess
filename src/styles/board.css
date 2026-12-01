@@ -1,414 +1,427 @@
-@import 'chessground/assets/chessground.base.css';
-@import 'chessground/assets/chessground.brown.css';
+/* Chessground's base styles share the components layer, so the rules below keep overriding them. */
+@import 'chessground/assets/chessground.base.css' layer(components);
 @import 'chessground/assets/chessground.cburnett.css';
 
-/* Move Classification palette, shared by the board badge and the Analysis panels. */
-:root {
-  --cls-book: #b08d62;
-  --cls-brilliant: #36b5c4;
-  --cls-best: #7fba5a;
-  --cls-good: #93a87e;
-  --cls-inaccuracy: #e2bf45;
-  --cls-mistake: #e68a3c;
-  --cls-miss: #d86f8c;
-  --cls-blunder: #dc4f3c;
-}
+@layer components {
+  /* Move Classification palette, shared by the board badge and the Analysis panels. */
+  :root {
+    --cls-book: #b08d62;
+    --cls-brilliant: #36b5c4;
+    --cls-best: #7fba5a;
+    --cls-good: #93a87e;
+    --cls-inaccuracy: #e2bf45;
+    --cls-mistake: #e68a3c;
+    --cls-miss: #d86f8c;
+    --cls-blunder: #dc4f3c;
+  }
 
-[data-classification='Book'] {
-  --cls-color: var(--cls-book);
-}
-[data-classification='Brilliant'] {
-  --cls-color: var(--cls-brilliant);
-}
-[data-classification='Best'] {
-  --cls-color: var(--cls-best);
-}
-[data-classification='Good'] {
-  --cls-color: var(--cls-good);
-}
-[data-classification='Inaccuracy'] {
-  --cls-color: var(--cls-inaccuracy);
-}
-[data-classification='Mistake'] {
-  --cls-color: var(--cls-mistake);
-}
-[data-classification='Miss'] {
-  --cls-color: var(--cls-miss);
-}
-[data-classification='Blunder'] {
-  --cls-color: var(--cls-blunder);
-}
+  [data-classification='Book'] {
+    --cls-color: var(--cls-book);
+  }
+  [data-classification='Brilliant'] {
+    --cls-color: var(--cls-brilliant);
+  }
+  [data-classification='Best'] {
+    --cls-color: var(--cls-best);
+  }
+  [data-classification='Good'] {
+    --cls-color: var(--cls-good);
+  }
+  [data-classification='Inaccuracy'] {
+    --cls-color: var(--cls-inaccuracy);
+  }
+  [data-classification='Mistake'] {
+    --cls-color: var(--cls-mistake);
+  }
+  [data-classification='Miss'] {
+    --cls-color: var(--cls-miss);
+  }
+  [data-classification='Blunder'] {
+    --cls-color: var(--cls-blunder);
+  }
 
-.chess-board-shell {
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-  width: 100%;
-  max-width: 560px;
-}
+  .chess-board-shell {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    width: 100%;
+    max-width: 560px;
+  }
 
-.chess-board-stage {
-  position: relative;
-  width: 100%;
-  aspect-ratio: 1 / 1;
-  border-radius: var(--board-radius);
-  overflow: hidden;
-  border: 2px solid var(--board-border);
-  box-shadow:
-    0 0 0 1px rgba(0, 0, 0, 0.32),
-    0 12px 28px rgba(0, 0, 0, 0.28);
-}
+  .chess-board-stage {
+    position: relative;
+    width: 100%;
+    aspect-ratio: 1 / 1;
+    border-radius: var(--board-radius);
+    overflow: hidden;
+    border: 2px solid var(--board-border);
+    box-shadow:
+      0 0 0 1px rgba(0, 0, 0, 0.32),
+      0 12px 28px rgba(0, 0, 0, 0.28);
+  }
 
-.magnum-cg-wrap {
-  width: 100% !important;
-  height: 100% !important;
-}
+  .magnum-cg-wrap {
+    width: 100% !important;
+    height: 100% !important;
+  }
 
-/* Squares and highlights come from the active Board Theme (board-themes.css). */
-.magnum-cg-wrap cg-board {
-  background-color: var(--board-light);
-  background-image: repeating-conic-gradient(var(--board-dark) 0% 25%, var(--board-light) 0% 50%);
-  background-size: 25% 25%;
-}
+  /* Squares and highlights come from the active Board Theme (board-themes.css). */
+  .magnum-cg-wrap cg-board {
+    background-color: var(--board-light);
+    background-image: repeating-conic-gradient(var(--board-dark) 0% 25%, var(--board-light) 0% 50%);
+    background-size: 25% 25%;
+  }
 
-.magnum-cg-wrap square.move-dest {
-  background: radial-gradient(var(--board-move-dest) 22%, transparent 24%);
-}
+  /* The checked King's glow, from Chessground's brown theme. */
+  cg-board square.check {
+    background: radial-gradient(
+      ellipse at center,
+      rgba(255, 0, 0, 1) 0%,
+      rgba(231, 0, 0, 1) 25%,
+      rgba(169, 0, 0, 0) 89%,
+      rgba(158, 0, 0, 0) 100%
+    );
+  }
 
-.magnum-cg-wrap square.move-dest.oc {
-  background: radial-gradient(transparent 0%, transparent 78%, var(--board-move-dest) 80%);
-}
+  .magnum-cg-wrap square.move-dest {
+    background: radial-gradient(var(--board-move-dest) 22%, transparent 24%);
+  }
 
-.magnum-cg-wrap cg-board square.move-dest:hover {
-  background: var(--board-move-dest);
-}
+  .magnum-cg-wrap square.move-dest.oc {
+    background: radial-gradient(transparent 0%, transparent 78%, var(--board-move-dest) 80%);
+  }
 
-.magnum-cg-wrap square.last-move {
-  background-color: var(--board-last-move);
-  box-shadow: inset 0 0 0 1px var(--board-highlight);
-}
+  .magnum-cg-wrap cg-board square.move-dest:hover {
+    background: var(--board-move-dest);
+  }
 
-.magnum-cg-wrap square.selected {
-  background-color: var(--board-selected);
-  box-shadow:
-    inset 0 0 0 3px var(--board-highlight),
-    inset 0 0 0 4px rgba(35, 26, 18, 0.56);
-}
+  .magnum-cg-wrap square.last-move {
+    background-color: var(--board-last-move);
+    box-shadow: inset 0 0 0 1px var(--board-highlight);
+  }
 
-/* Amber square highlight (the `yellow` brush), e.g. the piece a hint points at. */
-.magnum-cg-wrap cg-board square.hint-square {
-  border-radius: 4px;
-  background-color: color-mix(in srgb, var(--board-hint) 26%, transparent);
-  box-shadow:
-    inset 0 0 0 1px rgba(104, 70, 20, 0.7),
-    inset 0 0 0 4px var(--board-hint),
-    inset 0 0 0 5px rgba(104, 70, 20, 0.7),
-    inset 0 0 14px var(--board-hint);
-}
+  .magnum-cg-wrap square.selected {
+    background-color: var(--board-selected);
+    box-shadow:
+      inset 0 0 0 3px var(--board-highlight),
+      inset 0 0 0 4px rgba(35, 26, 18, 0.56);
+  }
 
-.magnum-cg-wrap cg-board square.hint-square.selected {
-  background-color: var(--board-selected);
-}
+  /* Amber square highlight (the `yellow` brush), e.g. the piece a hint points at. */
+  .magnum-cg-wrap cg-board square.hint-square {
+    border-radius: 4px;
+    background-color: color-mix(in srgb, var(--board-hint) 26%, transparent);
+    box-shadow:
+      inset 0 0 0 1px rgba(104, 70, 20, 0.7),
+      inset 0 0 0 4px var(--board-hint),
+      inset 0 0 0 5px rgba(104, 70, 20, 0.7),
+      inset 0 0 14px var(--board-hint);
+  }
 
-.magnum-cg-wrap coords {
-  font-family: var(--font-mono);
-  font-weight: 700;
-  font-size: 11px;
-  line-height: 1;
-  opacity: 1;
-}
+  .magnum-cg-wrap cg-board square.hint-square.selected {
+    background-color: var(--board-selected);
+  }
 
-/* Edge coords: Chessground offsets its two strips by fixed pixels, so re-lay them flush with the
-   board as one cell per square. Ranks sit bottom-left and files bottom-right at any board size. */
-.magnum-cg-wrap coords.ranks {
-  top: 0;
-  left: 0;
-  width: 12.5%;
-  height: 100%;
-}
+  .magnum-cg-wrap coords {
+    font-family: var(--font-mono);
+    font-weight: 700;
+    font-size: 11px;
+    line-height: 1;
+    opacity: 1;
+  }
 
-.magnum-cg-wrap coords.files {
-  bottom: 0;
-  left: 0;
-  width: 100%;
-  height: 12.5%;
-  text-transform: none;
-}
+  /* Edge coords: Chessground offsets its two strips by fixed pixels, so re-lay them flush with the
+     board as one cell per square. Ranks sit bottom-left and files bottom-right at any board size. */
+  .magnum-cg-wrap coords.ranks {
+    top: 0;
+    left: 0;
+    width: 12.5%;
+    height: 100%;
+  }
 
-.magnum-cg-wrap coords coord {
-  display: flex;
-  flex: 1 1 0;
-  align-items: flex-end;
-  box-sizing: border-box;
-  min-width: 0;
-  min-height: 0;
-  padding: 0 3px 3px;
-}
+  .magnum-cg-wrap coords.files {
+    bottom: 0;
+    left: 0;
+    width: 100%;
+    height: 12.5%;
+    text-transform: none;
+  }
 
-.magnum-cg-wrap coords.ranks coord {
-  justify-content: flex-start;
-  transform: none;
-}
+  .magnum-cg-wrap coords coord {
+    display: flex;
+    flex: 1 1 0;
+    align-items: flex-end;
+    box-sizing: border-box;
+    min-width: 0;
+    min-height: 0;
+    padding: 0 3px 3px;
+  }
 
-.magnum-cg-wrap coords.files coord {
-  justify-content: flex-end;
-}
-
-/* The DOM order is always 1–8 / a–h, so which labels land on dark squares swaps with the side. */
-.magnum-cg-wrap.orientation-white coords coord:nth-child(odd),
-.magnum-cg-wrap.orientation-black coords coord:nth-child(even) {
-  color: var(--board-coord-on-dark);
-  text-shadow: var(--board-coord-halo);
-}
-
-.magnum-cg-wrap.orientation-white coords coord:nth-child(even),
-.magnum-cg-wrap.orientation-black coords coord:nth-child(odd) {
-  color: var(--board-coord-on-light);
-}
-
-/* Square Coords: a click-through 8×8 grid labelling each square in its top-left corner,
-   clear of the bottom-left ranks, bottom-right files and top-right Move Classification badge. */
-.square-coords-overlay {
-  position: absolute;
-  inset: 0;
-  display: grid;
-  grid-template-columns: repeat(8, minmax(0, 1fr));
-  grid-template-rows: repeat(8, minmax(0, 1fr));
-  /* Above resting pieces (2), below animating (8) and dragged (11) pieces. */
-  z-index: 3;
-  pointer-events: none;
-  user-select: none;
-  container-type: inline-size;
-}
-
-.square-coord {
-  display: flex;
-  align-items: flex-start;
-  justify-content: flex-start;
-  min-width: 0;
-  min-height: 0;
-  padding: 3px 0 0 3px;
-  font: 700 clamp(8px, 2.4cqw, 12px) / 1 var(--font-mono);
-  pointer-events: none;
-}
-
-.square-coord.light {
-  color: var(--board-coord-on-light);
-}
-
-.square-coord.dark {
-  color: var(--board-coord-on-dark);
-  text-shadow: var(--board-coord-halo);
-}
-
-/* Move Classification badge: the same click-through grid, one cell occupied. */
-.board-badge-overlay {
-  position: absolute;
-  inset: 0;
-  display: grid;
-  grid-template-columns: repeat(8, minmax(0, 1fr));
-  grid-template-rows: repeat(8, minmax(0, 1fr));
-  /* Above resting pieces (2) and Square Coords (3), below animating (8) and dragged (11) pieces. */
-  z-index: 4;
-  pointer-events: none;
-  user-select: none;
-  container-type: inline-size;
-}
-
-.board-classification-badge {
-  justify-self: end;
-  align-self: start;
-  display: inline-grid;
-  place-items: center;
-  box-sizing: border-box;
-  min-width: clamp(13px, 3.6cqw, 22px);
-  height: clamp(13px, 3.6cqw, 22px);
-  margin: 2px 2px 0 0;
-  padding: 0 2px;
-  border: 1px solid rgba(23, 20, 15, 0.55);
-  border-radius: 999px;
-  color: #17140f;
-  background: var(--cls-color);
-  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.45);
-  font:
-    750 clamp(7.5px, 2cqw, 12px) / 1 system-ui,
-    sans-serif;
-  letter-spacing: -0.04em;
-  white-space: nowrap;
-  pointer-events: none;
-}
-
-.promotion-overlay {
-  position: absolute;
-  inset: 0;
-  background: rgba(15, 14, 12, 0.56);
-  z-index: 30;
-}
-
-.promotion-column {
-  position: absolute;
-  width: 12.5%;
-  height: 50%;
-  display: grid;
-  grid-template-rows: repeat(4, minmax(0, 1fr));
-  border: 2px solid var(--board-border);
-  border-radius: var(--board-radius);
-  overflow: hidden;
-  box-shadow: 0 10px 24px rgba(0, 0, 0, 0.45);
-}
-
-/* White pieces sit on the dark square color and black pieces on the light one, for contrast. */
-.promotion-choice {
-  display: block;
-  min-width: 0;
-  min-height: 0;
-  padding: 0;
-  border: 0;
-  border-bottom: 1px solid rgba(23, 20, 15, 0.35);
-  background: var(--board-light);
-  cursor: pointer;
-  transition:
-    background-color var(--motion-control) ease,
-    box-shadow var(--motion-control) ease;
-}
-
-.promotion-column[data-color='white'] .promotion-choice {
-  background: var(--board-dark);
-}
-
-.promotion-choice:last-child {
-  border-bottom: 0;
-}
-
-.promotion-column .promotion-choice:is(:hover, :focus-visible) {
-  background-image: linear-gradient(var(--board-last-move), var(--board-last-move));
-  box-shadow:
-    inset 0 0 0 3px var(--board-hint),
-    inset 0 0 0 4px rgba(35, 26, 18, 0.7);
-  outline: none;
-}
-
-.cg-wrap.promotion-piece {
-  width: 100%;
-  height: 100%;
-  pointer-events: none;
-}
-
-.cg-wrap.promotion-piece piece {
-  width: 100%;
-  height: 100%;
-  background-position: center;
-  background-repeat: no-repeat;
-  background-size: contain;
-  will-change: auto;
-}
-
-.board-toolbar {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  flex-wrap: wrap;
-  gap: 8px 14px;
-  min-width: 0;
-}
-
-.board-toolbar .toolbar-group {
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 6px;
-  min-width: 0;
-}
-
-.board-toolbar .board-settings {
-  margin-left: auto;
-}
-
-.board-toolbar .board-settings .quiet-btn {
-  padding-inline: 9px;
-  font-size: 13px;
-}
-
-.board-toolbar .nav-step {
-  width: 36px;
-  padding-inline: 0;
-  justify-content: center;
-}
-
-@media (max-width: 570px) {
-  .board-toolbar {
+  .magnum-cg-wrap coords.ranks coord {
     justify-content: flex-start;
+    transform: none;
+  }
+
+  .magnum-cg-wrap coords.files coord {
+    justify-content: flex-end;
+  }
+
+  /* The DOM order is always 1–8 / a–h, so which labels land on dark squares swaps with the side. */
+  .magnum-cg-wrap.orientation-white coords coord:nth-child(odd),
+  .magnum-cg-wrap.orientation-black coords coord:nth-child(even) {
+    color: var(--board-coord-on-dark);
+    text-shadow: var(--board-coord-halo);
+  }
+
+  .magnum-cg-wrap.orientation-white coords coord:nth-child(even),
+  .magnum-cg-wrap.orientation-black coords coord:nth-child(odd) {
+    color: var(--board-coord-on-light);
+  }
+
+  /* Square Coords: a click-through 8×8 grid labelling each square in its top-left corner,
+     clear of the bottom-left ranks, bottom-right files and top-right Move Classification badge. */
+  .square-coords-overlay {
+    position: absolute;
+    inset: 0;
+    display: grid;
+    grid-template-columns: repeat(8, minmax(0, 1fr));
+    grid-template-rows: repeat(8, minmax(0, 1fr));
+    /* Above resting pieces (2), below animating (8) and dragged (11) pieces. */
+    z-index: 3;
+    pointer-events: none;
+    user-select: none;
+    container-type: inline-size;
+  }
+
+  .square-coord {
+    display: flex;
+    align-items: flex-start;
+    justify-content: flex-start;
+    min-width: 0;
+    min-height: 0;
+    padding: 3px 0 0 3px;
+    font: 700 clamp(8px, 2.4cqw, 12px) / 1 var(--font-mono);
+    pointer-events: none;
+  }
+
+  .square-coord.light {
+    color: var(--board-coord-on-light);
+  }
+
+  .square-coord.dark {
+    color: var(--board-coord-on-dark);
+    text-shadow: var(--board-coord-halo);
+  }
+
+  /* Move Classification badge: the same click-through grid, one cell occupied. */
+  .board-badge-overlay {
+    position: absolute;
+    inset: 0;
+    display: grid;
+    grid-template-columns: repeat(8, minmax(0, 1fr));
+    grid-template-rows: repeat(8, minmax(0, 1fr));
+    /* Above resting pieces (2) and Square Coords (3), below animating (8) and dragged (11) pieces. */
+    z-index: 4;
+    pointer-events: none;
+    user-select: none;
+    container-type: inline-size;
+  }
+
+  .board-classification-badge {
+    justify-self: end;
+    align-self: start;
+    display: inline-grid;
+    place-items: center;
+    box-sizing: border-box;
+    min-width: clamp(13px, 3.6cqw, 22px);
+    height: clamp(13px, 3.6cqw, 22px);
+    margin: 2px 2px 0 0;
+    padding: 0 2px;
+    border: 1px solid rgba(23, 20, 15, 0.55);
+    border-radius: 999px;
+    color: #17140f;
+    background: var(--cls-color);
+    box-shadow: 0 1px 4px rgba(0, 0, 0, 0.45);
+    font:
+      750 clamp(7.5px, 2cqw, 12px) / 1 system-ui,
+      sans-serif;
+    letter-spacing: -0.04em;
+    white-space: nowrap;
+    pointer-events: none;
+  }
+
+  .promotion-overlay {
+    position: absolute;
+    inset: 0;
+    background: rgba(15, 14, 12, 0.56);
+    z-index: 30;
+  }
+
+  .promotion-column {
+    position: absolute;
+    width: 12.5%;
+    height: 50%;
+    display: grid;
+    grid-template-rows: repeat(4, minmax(0, 1fr));
+    border: 2px solid var(--board-border);
+    border-radius: var(--board-radius);
+    overflow: hidden;
+    box-shadow: 0 10px 24px rgba(0, 0, 0, 0.45);
+  }
+
+  /* White pieces sit on the dark square color and black pieces on the light one, for contrast. */
+  .promotion-choice {
+    display: block;
+    min-width: 0;
+    min-height: 0;
+    padding: 0;
+    border: 0;
+    border-bottom: 1px solid rgba(23, 20, 15, 0.35);
+    background: var(--board-light);
+    cursor: pointer;
+    transition:
+      background-color var(--motion-control) ease,
+      box-shadow var(--motion-control) ease;
+  }
+
+  .promotion-column[data-color='white'] .promotion-choice {
+    background: var(--board-dark);
+  }
+
+  .promotion-choice:last-child {
+    border-bottom: 0;
+  }
+
+  .promotion-column .promotion-choice:is(:hover, :focus-visible) {
+    background-image: linear-gradient(var(--board-last-move), var(--board-last-move));
+    box-shadow:
+      inset 0 0 0 3px var(--board-hint),
+      inset 0 0 0 4px rgba(35, 26, 18, 0.7);
+    outline: none;
+  }
+
+  .cg-wrap.promotion-piece {
+    width: 100%;
+    height: 100%;
+    pointer-events: none;
+  }
+
+  .cg-wrap.promotion-piece piece {
+    width: 100%;
+    height: 100%;
+    background-position: center;
+    background-repeat: no-repeat;
+    background-size: contain;
+    will-change: auto;
+  }
+
+  .board-toolbar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 8px 14px;
+    min-width: 0;
+  }
+
+  .board-toolbar .toolbar-group {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 6px;
+    min-width: 0;
   }
 
   .board-toolbar .board-settings {
-    margin-left: 0;
+    margin-left: auto;
   }
-}
 
-/* Static FEN thumbnail (MiniBoard): a plain CSS grid sharing the Board Theme and Piece Set. */
-.cg-wrap.mini-board {
-  display: grid;
-  grid-template-columns: repeat(8, 1fr);
-  grid-template-rows: repeat(8, 1fr);
-  width: 100%;
-  aspect-ratio: 1 / 1;
-  box-sizing: border-box;
-  overflow: hidden;
-  border: 2px solid var(--board-border);
-  border-radius: var(--board-radius);
-  box-shadow: 0 8px 20px rgba(0, 0, 0, 0.24);
-}
+  .board-toolbar .board-settings .quiet-btn {
+    padding-inline: 9px;
+    font-size: 13px;
+  }
 
-.mini-board-square {
-  position: relative;
-  min-width: 0;
-  min-height: 0;
-  background-color: var(--board-light);
-}
+  .board-toolbar .nav-step {
+    width: 36px;
+    padding-inline: 0;
+    justify-content: center;
+  }
 
-.mini-board-square.dark {
-  background-color: var(--board-dark);
-}
+  @media (max-width: 570px) {
+    .board-toolbar {
+      justify-content: flex-start;
+    }
 
-.mini-board-square.last-move {
-  background-image: linear-gradient(var(--board-last-move), var(--board-last-move));
-  box-shadow: inset 0 0 0 1px var(--board-highlight);
-}
+    .board-toolbar .board-settings {
+      margin-left: 0;
+    }
+  }
 
-.mini-board-piece-host {
-  position: absolute;
-  inset: 0;
-  pointer-events: none;
-}
+  /* Static FEN thumbnail (MiniBoard): a plain CSS grid sharing the Board Theme and Piece Set. */
+  .cg-wrap.mini-board {
+    display: grid;
+    grid-template-columns: repeat(8, 1fr);
+    grid-template-rows: repeat(8, 1fr);
+    width: 100%;
+    aspect-ratio: 1 / 1;
+    box-sizing: border-box;
+    overflow: hidden;
+    border: 2px solid var(--board-border);
+    border-radius: var(--board-radius);
+    box-shadow: 0 8px 20px rgba(0, 0, 0, 0.24);
+  }
 
-.cg-wrap.mini-board piece {
-  position: absolute;
-  inset: 0;
-  width: 100%;
-  height: 100%;
-  will-change: auto;
-}
+  .mini-board-square {
+    position: relative;
+    min-width: 0;
+    min-height: 0;
+    background-color: var(--board-light);
+  }
 
-.course-thumbnail {
-  display: grid;
-  gap: 8px;
-  padding: 14px;
-  border: 1px solid var(--line);
-  border-radius: 8px;
-  background: var(--bg);
-}
+  .mini-board-square.dark {
+    background-color: var(--board-dark);
+  }
 
-.course-thumbnail .mini-board {
-  max-width: 204px;
-  margin-inline: auto;
-}
+  .mini-board-square.last-move {
+    background-image: linear-gradient(var(--board-last-move), var(--board-last-move));
+    box-shadow: inset 0 0 0 1px var(--board-highlight);
+  }
 
-.course-thumbnail figcaption {
-  text-align: center;
-  font:
-    12px/1.5 ui-monospace,
-    SFMono-Regular,
-    Menlo,
-    monospace;
-  color: var(--muted);
+  .mini-board-piece-host {
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+  }
+
+  .cg-wrap.mini-board piece {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    will-change: auto;
+  }
+
+  .course-thumbnail {
+    display: grid;
+    gap: 8px;
+    padding: 14px;
+    border: 1px solid var(--line);
+    border-radius: 8px;
+    background: var(--bg);
+  }
+
+  .course-thumbnail .mini-board {
+    max-width: 204px;
+    margin-inline: auto;
+  }
+
+  .course-thumbnail figcaption {
+    text-align: center;
+    font:
+      12px/1.5 ui-monospace,
+      SFMono-Regular,
+      Menlo,
+      monospace;
+    color: var(--muted);
+  }
 }

@@ -278,6 +278,8 @@ const MAX_DEFERRED_SOUND_AGE_MS = 250;
 let audioContext: AudioContext | null = null;
 let unlockListenersAttached = false;
 let playbackGeneration = 0;
+// Off until a board or a cue reports the preference, so no gesture opens audio for a muted player.
+let soundEnabled = false;
 const bufferCache = new WeakMap<AudioContext, Map<ChessSoundKind, AudioBuffer>>();
 
 function hasInactiveBrowserSession(): boolean {
@@ -311,8 +313,20 @@ function getOrCreateAudioContext(): AudioContext | null {
     } catch {
       return null;
     }
+    watchForInterruption(audioContext);
   }
   return audioContext;
+}
+
+/** A device interruption or suspension needs a fresh user gesture to resume. */
+function watchForInterruption(ctx: AudioContext): void {
+  ctx.addEventListener?.('statechange', () => {
+    // Safari also reports `interrupted`, which the DOM typings may not list.
+    const state: string = ctx.state;
+    if (ctx === audioContext && (state === 'interrupted' || state === 'suspended')) {
+      ensureUnlockListeners();
+    }
+  });
 }
 
 function getAudioBuffer(ctx: AudioContext, kind: ChessSoundKind): AudioBuffer {
@@ -378,13 +392,24 @@ function ensureUnlockListeners(): void {
   unlockListenersAttached = true;
 }
 
+/** Mirrors the sound preference. Muting also drops any cue still waiting to play. */
+export function setChessSoundEnabled(enabled: boolean): void {
+  soundEnabled = enabled;
+  if (!enabled) {
+    playbackGeneration += 1;
+  }
+}
+
 /**
- * Creates/resumes the shared Web Audio context inside a synchronous user gesture.
+ * Creates/resumes the shared Web Audio context inside a synchronous user gesture, unless muted.
  * Chromium blocks AudioContext startup inside async callbacks (such as Chessground's
  * `setTimeout`-deferred move event), so unlocking on the first pointer/key gesture
  * ensures move sounds play reliably.
  */
 export function unlockChessAudio(): void {
+  if (!soundEnabled) {
+    return;
+  }
   const ctx = getOrCreateAudioContext();
   if (!ctx) {
     return;
@@ -400,13 +425,14 @@ export function unlockChessAudio(): void {
   );
 }
 
+/** Called when the player mutes sound. */
 export function cancelPendingChessSounds(): void {
-  playbackGeneration += 1;
+  setChessSoundEnabled(false);
 }
 
 export function playChessSound(kind: ChessSoundKind, enabled: boolean): void {
+  setChessSoundEnabled(enabled);
   if (!enabled) {
-    playbackGeneration += 1;
     return;
   }
   const ctx = getOrCreateAudioContext();
@@ -445,6 +471,7 @@ export function resetChessAudioForTests(): void {
   detachUnlockListeners();
   audioContext = null;
   playbackGeneration = 0;
+  soundEnabled = true;
   ensureUnlockListeners();
 }
 

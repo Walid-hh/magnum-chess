@@ -23,6 +23,9 @@ export const RETRY_DRILL_DEPTH = 14;
 
 export type RetryDrillSide = Side | 'both';
 
+/** `remaining` skips the positions the player already solved; `all` replays every position. */
+export type RetryDrillMode = 'all' | 'remaining';
+
 /** One position from a Game Review where the player chose an Inaccuracy, Mistake, Miss or Blunder. */
 export interface RetryDrillMoment {
   ply: number;
@@ -39,16 +42,19 @@ export interface RetryDrillMoment {
 
 /**
  * Retry Drill moments for `side` in move order. Moments follow the review's main line; extraction
- * stops at the first reviewed move that does not match the review's PGN.
+ * stops at the first reviewed move that does not match the review's PGN. In `remaining` mode the
+ * plies in `retryCompletedPlies` are left out.
  */
 export function extractRetryDrillMoments(
   review: GameReviewRecord,
   side: RetryDrillSide,
+  mode: RetryDrillMode = 'all',
 ): RetryDrillMoment[] {
   const parsed = parsePgn(review.pgn);
   if (!parsed.ok) return [];
   const line = getMainLine(parsed.value);
   const moments: RetryDrillMoment[] = [];
+  const completed = new Set(mode === 'remaining' ? review.retryCompletedPlies : []);
   // Walk by index: a game from a custom FEN starts at a non-zero ply, so `ply` is not an index.
   for (let i = 0; i < review.moves.length; i++) {
     const move = review.moves[i] as EvaluatedMove;
@@ -58,6 +64,7 @@ export function extractRetryDrillMoments(
     const moveSide = sideOfPly(move.ply);
     if (side !== 'both' && moveSide !== side) continue;
     if (!RETRY_DRILL_CLASSIFICATIONS.includes(move.classification)) continue;
+    if (completed.has(move.ply)) continue;
     moments.push({
       ply: move.ply,
       side: moveSide,
@@ -266,7 +273,7 @@ export function isRetryDrillComplete(state: RetryDrillState): boolean {
   return state.index >= state.moments.length;
 }
 
-/** True once the current moment has been solved (the board then waits for Next Mistake). */
+/** True once the current moment has been solved (the board then waits for Next Position). */
 export function isCurrentMomentSolved(state: RetryDrillState): boolean {
   const moment = currentRetryMoment(state);
   return moment !== null && state.lastAttempt?.verdict === 'accepted';

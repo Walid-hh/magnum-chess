@@ -20,7 +20,6 @@ export interface GameReviewController {
   run: (pgn: string, source?: GameSource, avatars?: GameReviewAvatars) => Promise<void>;
   cancel: () => void;
   open: (review: GameReviewRecord) => void;
-  openById: (id: string) => Promise<GameReviewRecord | null>;
   close: () => void;
   /** Persist an updated Game Review and show it if it is the one on screen. */
   save: (review: GameReviewRecord) => Promise<void>;
@@ -32,6 +31,13 @@ export interface GameReviewController {
     fallback: GameReviewRecord,
     updater: (current: GameReviewRecord) => GameReviewRecord | null,
   ) => Promise<void>;
+}
+
+/** `record` with `plies` added to its solved Retry Drill positions; `record` itself if none are new. */
+function withRetryPlies(record: GameReviewRecord, plies: readonly number[]): GameReviewRecord {
+  const merged = new Set([...record.retryCompletedPlies, ...plies]);
+  if (merged.size === new Set(record.retryCompletedPlies).size) return record;
+  return { ...record, retryCompletedPlies: [...merged].sort((a, b) => a - b) };
 }
 
 /**
@@ -60,14 +66,26 @@ export function useGameReview(
   const saveQueueRef = useRef<Promise<void>>(Promise.resolve());
   const pendingWritesRef = useRef(0);
 
+  /** Take Retry Drill solves found in storage into every version of the review held here. */
+  const adoptRetryPlies = useCallback((id: string, plies: readonly number[]) => {
+    const latest = latestByIdRef.current.get(id);
+    if (latest) latestByIdRef.current.set(id, withRetryPlies(latest, plies));
+    if (reviewRef.current?.id === id) {
+      reviewRef.current = withRetryPlies(reviewRef.current, plies);
+    }
+    setReview((current) => (current?.id === id ? withRetryPlies(current, plies) : current));
+  }, []);
+
   const refreshSaved = useCallback(async () => {
     try {
       const list = await storage.listGameReviews();
-      if (mountedRef.current) setSavedReviews(list);
+      if (!mountedRef.current) return;
+      for (const stored of list) adoptRetryPlies(stored.id, stored.retryCompletedPlies);
+      setSavedReviews(list);
     } catch {
       // Saved reviews are unavailable (storage failure); keep the current list.
     }
-  }, [storage]);
+  }, [storage, adoptRetryPlies]);
 
   useEffect(() => {
     mountedRef.current = true;
@@ -112,7 +130,10 @@ export function useGameReview(
         }
         await refreshSaved();
       } catch (caught) {
-        if (!mountedRef.current || controllerRef.current !== controller) return;
+        if (!mountedRef.current) return;
+        // A list read during a cancelled save may hold the record that has since been removed.
+        if (isAbortError(caught)) void refreshSaved();
+        if (controllerRef.current !== controller) return;
         if (isAbortError(caught)) {
           setStatus('idle');
         } else {
@@ -154,28 +175,6 @@ export function useGameReview(
     [abortActive],
   );
 
-  const openById = useCallback(
-    async (id: string) => {
-      let record: GameReviewRecord | null;
-      try {
-        record = await storage.getGameReview(id);
-      } catch {
-        record = null;
-      }
-      if (!mountedRef.current) return null;
-      const latest = latestByIdRef.current.get(id) ?? record;
-      if (latest) {
-        reviewRef.current = latest;
-        setReview(latest);
-        setError(null);
-      } else {
-        setError('That saved Game Review could not be found.');
-      }
-      return latest;
-    },
-    [storage],
-  );
-
   const close = useCallback(() => {
     abortActive();
     reviewRef.current = null;
@@ -183,17 +182,14 @@ export function useGameReview(
   }, [abortActive]);
 
   /**
-   * Write `record` after every earlier write, so an older version never lands last. With nothing
-   * pending the write starts at once, so a following read already sees it.
+   * Write `record` after every earlier write, so an older version never lands last. Storage keeps
+   * the Retry Drill positions solved in another tab; the refresh afterwards brings them in here.
    */
   const enqueueSave = useCallback(
     async (record: GameReviewRecord) => {
       latestByIdRef.current.set(record.id, record);
-      const write = () => storage.saveGameReview(record);
-      const started =
-        pendingWritesRef.current === 0
-          ? new Promise<void>((resolve) => resolve(write()))
-          : saveQueueRef.current.then(write);
+      const write = () => storage.saveGameReview(record, { mergeRetryCompletedPlies: true });
+      const started = pendingWritesRef.current === 0 ? write() : saveQueueRef.current.then(write);
       pendingWritesRef.current += 1;
       const saved = started.then(
         () => {
@@ -249,7 +245,6 @@ export function useGameReview(
     run,
     cancel,
     open,
-    openById,
     close,
     save,
     patch,

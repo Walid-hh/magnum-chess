@@ -1,0 +1,3 @@
+# Normalize-on-Read Storage and Hash Routing
+
+Stored records are repaired as they are read (`src/storage/normalize.ts`) instead of being rewritten by IndexedDB data migrations (version upgrades only create object stores), and navigation uses hash routes such as `#/openings`, with any Cross-Mode Handoff payload passed through the in-memory app store. We chose this over imperative migrations and History API paths so that legacy or corrupt records cannot block startup and the app deploys to any static host without rewrite rules, accepting that every reader must go through the normalizers, which silently default or drop what they cannot understand, and that a URL identifies only the workspace, so a handoff does not survive a reload or a shared link.

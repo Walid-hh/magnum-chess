@@ -108,14 +108,32 @@ export function buildGoCommand(options: { depth?: number; movetime?: number }): 
   return parts.join(' ');
 }
 
-/** Merge a new info line into the per-rank map and return lines sorted by rank, capped at `multiPv`. */
+/**
+ * Merge a new info line into the per-rank map and return the lines best first, capped at `multiPv`.
+ * A shallower line never replaces a deeper one already recorded at the same rank. Deeper lines come
+ * before stale shallower ones, then engine rank decides. A first move listed at several ranks keeps
+ * only its first such line; `multipv` is renumbered to match the result.
+ */
 export function upsertLine(
   lines: Map<number, EngineLine>,
   line: EngineLine,
   multiPv: number,
 ): EngineLine[] {
-  if (line.multipv <= multiPv) {
+  const existing = lines.get(line.multipv);
+  if (line.multipv <= multiPv && (!existing || line.depth >= existing.depth)) {
     lines.set(line.multipv, line);
   }
-  return [...lines.values()].sort((a, b) => a.multipv - b.multipv);
+  const seenMoves = new Set<string>();
+  return [...lines.values()]
+    .sort((a, b) => b.depth - a.depth || a.multipv - b.multipv)
+    .filter((sorted) => {
+      const move = sorted.pv[0];
+      if (!move) return true;
+      if (seenMoves.has(move)) return false;
+      seenMoves.add(move);
+      return true;
+    })
+    .map((sorted, index) =>
+      sorted.multipv === index + 1 ? sorted : { ...sorted, multipv: index + 1 },
+    );
 }

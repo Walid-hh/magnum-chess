@@ -25,6 +25,7 @@ import type {
 import {
   cancelPendingChessSounds,
   playChessSound,
+  setChessSoundEnabled,
   soundKindFromMoveFlags,
   unlockChessAudio,
 } from '../../lib/sound';
@@ -81,12 +82,40 @@ interface PendingPromotion {
   fen: string;
 }
 
-function isEditableElement(target: EventTarget | null): boolean {
-  if (!(target instanceof HTMLElement)) {
+const OPEN_DIALOG_SELECTOR = [
+  '[role="dialog"]:not([hidden]):not([aria-hidden="true"])',
+  '[aria-modal="true"]:not([hidden]):not([aria-hidden="true"])',
+  'dialog[open]',
+].join(', ');
+
+/** Form controls, composite widgets and dialogs, which use the navigation keys themselves. */
+const KEY_OWNER_SELECTOR = [
+  'input',
+  'textarea',
+  'select',
+  '[contenteditable]:not([contenteditable="false"])',
+  '[role="tablist"]',
+  '[role="tab"]',
+  '[role="menu"]',
+  '[role="menuitem"]',
+  '[role="listbox"]',
+  OPEN_DIALOG_SELECTOR,
+].join(', ');
+
+/** Keys that also scroll the page, so the board takes them only while it holds focus. */
+const BOARD_FOCUS_KEYS = new Set(['ArrowUp', 'ArrowDown', 'Home', 'End']);
+
+function hasOpenOverlay(): boolean {
+  if (document.querySelector(OPEN_DIALOG_SELECTOR)) return true;
+  try {
+    return document.querySelector('[popover]:popover-open') !== null;
+  } catch {
     return false;
   }
-  const tag = target.tagName;
-  return tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || target.isContentEditable;
+}
+
+function isOwnedKeyTarget(target: EventTarget | null): boolean {
+  return target instanceof Element && target.closest(KEY_OWNER_SELECTOR) !== null;
 }
 
 export function ChessBoard({
@@ -114,17 +143,21 @@ export function ChessBoard({
   onToggleSquareCoordinates,
   onToggleSound,
 }: ChessBoardProps) {
+  const shellRef = useRef<HTMLDivElement | null>(null);
   const containerRef = useRef<HTMLDivElement | null>(null);
   const apiRef = useRef<Api | null>(null);
   const [promotionState, setPendingPromotion] = useState<PendingPromotion | null>(null);
   // A promotion started on another position (the board navigated away) is no longer valid.
   const pendingPromotion = promotionState?.fen === fen ? promotionState : null;
-  const promotionOpenRef = useRef(false);
-  promotionOpenRef.current = pendingPromotion !== null;
 
   useEffect(() => {
     setPendingPromotion((current) => (current && current.fen !== fen ? null : current));
   }, [fen]);
+
+  // Keeps the gesture unlock in step with the preference before any move makes a sound.
+  useEffect(() => {
+    setChessSoundEnabled(soundEnabled);
+  }, [soundEnabled]);
 
   const fenRef = useRef(fen);
   fenRef.current = fen;
@@ -244,6 +277,10 @@ export function ChessBoard({
         enabled: true,
         duration: 180,
       },
+      // Premoves are never played, so they are not offered.
+      premovable: {
+        enabled: false,
+      },
       draggable: {
         enabled: interactive,
         showGhost: true,
@@ -313,18 +350,28 @@ export function ChessBoard({
       return;
     }
     const handleKeyDown = (event: KeyboardEvent) => {
-      if (isEditableElement(event.target) || event.metaKey || event.ctrlKey || event.altKey) {
-        return;
-      }
-      // Arrow keys must not move the board out from under an open promotion picker.
-      if (promotionOpenRef.current) {
+      if (event.defaultPrevented || event.metaKey || event.ctrlKey || event.altKey) {
         return;
       }
       const direction = keyToNavigationDirection(event.key);
-      if (direction) {
-        event.preventDefault();
-        onNavigate(direction);
+      if (!direction) {
+        return;
       }
+      // The board must not move under an open dialog or popover, such as the promotion picker.
+      if (
+        hasOpenOverlay() ||
+        isOwnedKeyTarget(event.target) ||
+        isOwnedKeyTarget(document.activeElement)
+      ) {
+        return;
+      }
+      const onBoard =
+        event.target instanceof Node && shellRef.current?.contains(event.target) === true;
+      if (BOARD_FOCUS_KEYS.has(event.key) && !onBoard) {
+        return;
+      }
+      event.preventDefault();
+      onNavigate(direction);
     };
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
@@ -333,11 +380,13 @@ export function ChessBoard({
   const nextOrientation: BoardOrientation = orientation === 'white' ? 'black' : 'white';
 
   return (
-    <div className="chess-board-shell">
+    <div ref={shellRef} className="chess-board-shell">
       <div
         className="chess-board-stage"
         role="region"
         aria-label={ariaLabel}
+        // Focusable, so keyboard players can reach the ArrowUp/Down and Home/End shortcuts.
+        tabIndex={enableKeyboardNavigation ? 0 : undefined}
         data-orientation={orientation}
         data-fen={fen}
         data-coordinates={showCoordinates ? 'on' : 'off'}
@@ -470,6 +519,7 @@ export function ChessBoard({
                 if (soundEnabled) {
                   cancelPendingChessSounds();
                 } else {
+                  setChessSoundEnabled(true);
                   unlockChessAudio();
                 }
                 onToggleSound?.(!soundEnabled);

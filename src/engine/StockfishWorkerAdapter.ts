@@ -253,6 +253,18 @@ export class StockfishWorkerAdapter implements EngineAdapter {
     this.pending = null;
     this.active = request;
 
+    try {
+      await this.runSearch(request);
+    } catch (error) {
+      // A worker that cannot be created or messaged must settle every search instead of hanging.
+      if (this.active === request) {
+        const message = error instanceof Error ? error.message : 'Stockfish worker could not start';
+        this.handleCrash(new EngineCrashedError(message));
+      }
+    }
+  }
+
+  private async runSearch(request: SearchRequest): Promise<void> {
     const worker = this.ensureWorker();
     await this.withStartupTimeout(worker, this.uciReady);
     if (this.active !== request || this.worker !== worker) {

@@ -202,6 +202,15 @@ describe('StockfishBotEngine', () => {
     expect(await engine.chooseMove(STARTING_FEN, clara)).toBe(expected);
   });
 
+  it('keeps a stale shallower move out of a blunder roll when several moves are deepest', async () => {
+    const fake = new FakeEngineAdapter({
+      // Rank 1 holds a depth-1 leftover in place of the illegal line.
+      fallback: [fakeLine(1, { cp: -900 }, ['h2h4'], 1), ...lines.slice(1)],
+    });
+    const engine = new StockfishBotEngine(fake, { random: sequence(0.01, 0.99) });
+    expect(await engine.chooseMove(STARTING_FEN, clara)).toBe('a2a3');
+  });
+
   it('ranks lines from Black’s point of view when Black is to move', async () => {
     const fen = 'rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq - 0 1';
     const fake = new FakeEngineAdapter({

@@ -1,4 +1,4 @@
-import type { KeyboardEvent } from 'react';
+import { useRef, type KeyboardEvent } from 'react';
 import { moveNumberLabel } from '../../analysis';
 import type { EvaluatedMove } from '../../domain';
 import { formatScore, sideToMoveFromFen, whiteBarPercent, type EngineScore } from '../../engine';
@@ -21,9 +21,11 @@ function evaluatedMoveScore(move: EvaluatedMove): EngineScore {
 
 /**
  * Whole-game evaluation graph: White's winning chances after every ply (White area from the
- * bottom). Each ply is a focusable target; clicking or pressing Enter jumps to that ply.
+ * bottom). Clicking a ply or pressing Enter jumps to it. The graph is a single Tab stop, on the
+ * active ply, and ArrowLeft/ArrowRight step from ply to ply.
  */
 export function EvaluationGraph({ moves, activePly, onSelectPly }: EvaluationGraphProps) {
+  const hitRefs = useRef<Array<SVGRectElement | null>>([]);
   if (moves.length === 0) return null;
 
   const step = WIDTH / moves.length;
@@ -41,10 +43,23 @@ export function EvaluationGraph({ moves, activePly, onSelectPly }: EvaluationGra
       ? `M0,${HEIGHT} L0,${first.y.toFixed(1)} ${linePath.replace(/^M/, 'L')} L${WIDTH},${last.y.toFixed(1)} L${WIDTH},${HEIGHT} Z`
       : '';
 
-  const handleKey = (event: KeyboardEvent, ply: number) => {
+  const tabStopPly = (moves.find((move) => move.ply === activePly) ?? moves[0])?.ply;
+
+  const handleKey = (event: KeyboardEvent, index: number) => {
+    if (event.metaKey || event.ctrlKey || event.altKey) return;
     if (event.key === 'Enter' || event.key === ' ') {
       event.preventDefault();
-      onSelectPly(ply);
+      const move = moves[index];
+      if (move) onSelectPly(move.ply);
+    } else if (event.key === 'ArrowLeft' || event.key === 'ArrowRight') {
+      event.preventDefault();
+      // Stop the board's own arrow-key navigation from also handling the key.
+      event.stopPropagation();
+      const nextIndex = index + (event.key === 'ArrowLeft' ? -1 : 1);
+      const next = moves[nextIndex];
+      if (!next) return;
+      onSelectPly(next.ply);
+      hitRefs.current[nextIndex]?.focus();
     }
   };
 
@@ -91,7 +106,7 @@ export function EvaluationGraph({ moves, activePly, onSelectPly }: EvaluationGra
             />
           ) : null,
         )}
-        {points.map(({ move, x }) => {
+        {points.map(({ move, x }, index) => {
           const label = `${moveNumberLabel(move.ply)} ${move.san} (${move.classification}, ${formatScore(
             evaluatedMoveScore(move),
             sideToMoveFromFen(move.fen),
@@ -99,17 +114,20 @@ export function EvaluationGraph({ moves, activePly, onSelectPly }: EvaluationGra
           return (
             <rect
               key={`hit-${move.ply}`}
+              ref={(element) => {
+                hitRefs.current[index] = element;
+              }}
               className="eval-graph-hit"
               x={x - step / 2}
               y={0}
               width={step}
               height={HEIGHT}
               role="button"
-              tabIndex={0}
+              tabIndex={move.ply === tabStopPly ? 0 : -1}
               aria-label={`Jump to ${label}`}
               aria-current={move.ply === activePly ? 'step' : undefined}
               onClick={() => onSelectPly(move.ply)}
-              onKeyDown={(event) => handleKey(event, move.ply)}
+              onKeyDown={(event) => handleKey(event, index)}
             >
               <title>{label}</title>
             </rect>

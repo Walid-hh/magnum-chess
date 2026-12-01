@@ -108,6 +108,40 @@ const OCT = 'https://api.chess.com/pub/player/magnus/games/2026/10';
 const NOV = 'https://api.chess.com/pub/player/magnus/games/2026/11';
 
 describe('Chess.com import', () => {
+  it('gives each Chess.com archive its own request timeout', async () => {
+    vi.useFakeTimers();
+    try {
+      const fetch = vi.fn<FetchLike>(async (url, init) => {
+        if (url === ARCHIVES) return json({ archives: [OCT, NOV] });
+        return new Promise<Response>((resolve, reject) => {
+          const signal = init?.signal;
+          const timer = setTimeout(() => {
+            resolve(json({ games: url === NOV ? [] : [{ uuid: 'oct-game', pgn: '1. d4 *' }] }));
+          }, 600);
+          signal?.addEventListener(
+            'abort',
+            () => {
+              clearTimeout(timer);
+              reject(signal.reason);
+            },
+            { once: true },
+          );
+        });
+      });
+
+      const result = createGameImportAdapter({ fetch }).fetchRecentGames('chesscom', 'magnus', 1, {
+        timeoutMs: 1000,
+      });
+      const outcome = expect(result).resolves.toMatchObject([{ id: 'chesscom:oct-game' }]);
+      // Observe the assertion immediately so an early timeout isn't an unhandled rejection.
+      void outcome.catch(() => {});
+      await vi.advanceTimersByTimeAsync(1200);
+      await outcome;
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it('normalizes the newest archive games first and skips variants', async () => {
     const fetch = stubFetch({
       [ARCHIVES]: () => json({ archives: [OCT, NOV] }),
@@ -176,6 +210,24 @@ describe('Chess.com import', () => {
 });
 
 describe('Lichess import', () => {
+  it('requests standard chess speeds so variants do not consume the export limit', async () => {
+    const fetch = vi.fn<FetchLike>(
+      async () => new Response(JSON.stringify({ id: 'standard1', pgn: '1. e4 *' })),
+    );
+    await createGameImportAdapter({ fetch }).fetchRecentGames('lichess', 'someone', 1);
+
+    const [url] = fetch.mock.calls[0]!;
+    const perfTypes = new URL(url).searchParams.get('perfType')?.split(',').sort();
+    expect(perfTypes).toEqual([
+      'blitz',
+      'bullet',
+      'classical',
+      'correspondence',
+      'rapid',
+      'ultraBullet',
+    ]);
+  });
+
   it('parses the NDJSON export into games, skipping blank lines and variants', async () => {
     const lines = [
       {
@@ -204,9 +256,7 @@ describe('Lichess import', () => {
       },
     ];
     const ndjson = `${lines.map((line) => JSON.stringify(line)).join('\n')}\n\n`;
-    const url =
-      'https://lichess.org/api/games/user/DrNykterstein?max=5&pgnInJson=true&clocks=false&evals=false';
-    const fetch = stubFetch({ [url]: () => new Response(ndjson) });
+    const fetch = vi.fn<FetchLike>(async () => new Response(ndjson));
 
     const games = await createGameImportAdapter({ fetch }).fetchRecentGames(
       'lichess',
@@ -214,6 +264,13 @@ describe('Lichess import', () => {
       5,
     );
 
+    const [requestUrl] = fetch.mock.calls[0]!;
+    const url = new URL(requestUrl);
+    expect(url.origin + url.pathname).toBe('https://lichess.org/api/games/user/DrNykterstein');
+    expect(url.searchParams.get('max')).toBe('5');
+    expect(url.searchParams.get('pgnInJson')).toBe('true');
+    expect(url.searchParams.get('clocks')).toBe('false');
+    expect(url.searchParams.get('evals')).toBe('false');
     expect(fetch.mock.calls[0]?.[1]).toMatchObject({
       headers: { Accept: 'application/x-ndjson' },
     });

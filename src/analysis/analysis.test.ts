@@ -83,6 +83,10 @@ describe('PGN parsing', () => {
 });
 
 describe('Analysis input validation', () => {
+  it('rejects a mainline PGN null move', () => {
+    expect(parseAnalysisInput('1. e4 e5 2. -- Nf6')).toMatchObject({ ok: false });
+  });
+
   it.each([
     { name: 'empty input', input: '   ', error: 'Paste a PGN game or a FEN position' },
     {

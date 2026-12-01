@@ -20,6 +20,7 @@ type CourseContentUnderTest = Omit<OpeningCourse, 'lines'> & {
     id: string;
     lineId: string;
     ply: number;
+    prompt?: string;
     correctAnswer: string;
     distractors: string[];
     explanation: string;
@@ -51,6 +52,24 @@ describe('Opening Catalog courses', () => {
       ['Sicilian Dragon', 'black', 'Advanced'],
       ['Sicilian Najdorf', 'black', 'Advanced'],
     ]);
+  });
+
+  it('teaches the bishop pressure on c3 after Scandinavian 8…Bb4 without a joint attack claim', () => {
+    const course: CourseContentUnderTest = openingCatalog.get('scandinavian-defense')!;
+    const line = course.lines.find(({ id }) => id === 'main-line-qa5')!;
+    const move = line.moves[15]!;
+    const quiz = course.quiz!.find(({ lineId, ply }) => lineId === line.id && ply === 16)!;
+
+    // The bishop on b4 attacks c3 and occupies the queen's diagonal from a5.
+    const jointAttack =
+      /\bis (?:pinned and )?(?:pinned|attacked) by (?:both |the )?bishop and (?:the )?queen/i;
+    for (const [surface, note] of [
+      ['Learn Mode', [move.explanation, move.details].join(' ')],
+      ['Opening Move Quiz', [quiz.prompt, quiz.correctAnswer, quiz.explanation].join(' ')],
+    ]) {
+      expect.soft(note, surface).toMatch(/\bc3\b/i);
+      expect.soft(note, surface).not.toMatch(jointAttack);
+    }
   });
 
   describe.each(openingCatalog.list().map((course) => [course.name, course] as const))(

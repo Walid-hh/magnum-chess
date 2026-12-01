@@ -112,6 +112,14 @@ describe('PuzzleSession', () => {
     expect(getAttemptResult(playSolution(session))).toBe('assisted');
   });
 
+  it("updates Boden's Mate Concept hint from two moves to one", () => {
+    const start = requestHint(createPuzzleSession(classic('bodens-mate')));
+    expect(getPuzzleHint(start).concept).toMatch(/mate in (?:2|two)\b/i);
+
+    const afterCapture = playOpponentReply(submitPuzzleMove(start, 'f6c3'));
+    expect(getPuzzleHint(requestHint(afterCapture)).concept).toMatch(/mate in (?:1|one)\b/i);
+  });
+
   it('records clean, assisted and failed attempts and streaks via StorageRepository', async () => {
     const storage = createMemoryStorage();
     const ts = '2026-11-24T10:00:00.000Z';

@@ -160,18 +160,20 @@ describe('Training Hub workspace', () => {
     render(<App />);
 
     await user.click(await screen.findByRole('button', { name: 'Open Italian Game' }));
-    expect(screen.getByRole('heading', { level: 1, name: 'Italian Game' })).toBeInTheDocument();
+    expect(
+      await screen.findByRole('heading', { level: 1, name: 'Italian Game' }),
+    ).toBeInTheDocument();
 
     await user.click(hubNav());
     await user.click(await screen.findByRole('button', { name: 'Solve Classics Puzzles' }));
-    expect(screen.getByRole('button', { name: 'Classic Puzzles' })).toHaveAttribute(
+    expect(await screen.findByRole('button', { name: 'Classic Puzzles' })).toHaveAttribute(
       'aria-pressed',
       'true',
     );
 
     await user.click(hubNav());
     await user.click(await screen.findByRole('button', { name: 'Play Expert Elena' }));
-    expect(screen.getByRole('button', { name: /^Expert Elena/ })).toHaveAttribute(
+    expect(await screen.findByRole('button', { name: /^Expert Elena/ })).toHaveAttribute(
       'aria-pressed',
       'true',
     );
