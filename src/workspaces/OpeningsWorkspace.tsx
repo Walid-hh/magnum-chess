@@ -24,6 +24,11 @@ const SIDE_OPTIONS: Array<{ value: Side | 'all'; label: string }> = [
   { value: 'black', label: 'Black' },
 ];
 
+const SKILL_OPTIONS: Array<{ value: SkillLevel | 'all'; label: string }> = [
+  { value: 'all', label: 'All' },
+  ...SKILL_LEVELS.map((level) => ({ value: level, label: level })),
+];
+
 export function OpeningsWorkspace() {
   const [filter, setFilter] = useState<OpeningCatalogFilter>(DEFAULT_CATALOG_FILTER);
   const [progress, setProgress] = useState<Record<string, OpeningProgress>>({});
@@ -160,25 +165,22 @@ export function OpeningsWorkspace() {
           </div>
         </div>
 
-        <label className="filter-field">
+        <div className="filter-field">
           <span className="eyebrow">Skill Level</span>
-          <select
-            value={filter.skillLevel}
-            onChange={(event) =>
-              setFilter((prev) => ({
-                ...prev,
-                skillLevel: event.target.value as SkillLevel | 'all',
-              }))
-            }
-          >
-            <option value="all">All</option>
-            {SKILL_LEVELS.map((level) => (
-              <option key={level} value={level}>
-                {level}
-              </option>
+          <div className="segmented segmented-wrap" role="group" aria-label="Filter by Skill Level">
+            {SKILL_OPTIONS.map((option) => (
+              <button
+                key={option.value}
+                type="button"
+                className="segmented-btn"
+                aria-pressed={filter.skillLevel === option.value}
+                onClick={() => setFilter((prev) => ({ ...prev, skillLevel: option.value }))}
+              >
+                {option.label}
+              </button>
             ))}
-          </select>
-        </label>
+          </div>
+        </div>
 
         <button
           type="button"

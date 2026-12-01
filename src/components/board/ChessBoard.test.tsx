@@ -1,7 +1,8 @@
-import { render, screen, within } from '@testing-library/react';
+import { createEvent, fireEvent, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { Chessground } from 'chessground';
 import type { Key } from 'chessground/types';
+import { useState } from 'react';
 import { describe, expect, it, vi } from 'vitest';
 import { STARTING_FEN, type MoveClassification } from '../../domain';
 import { playChessSound } from '../../lib/sound';
@@ -50,7 +51,11 @@ describe('ChessBoard ergonomics', () => {
       </div>,
     );
 
-    await user.keyboard('{ArrowLeft}{ArrowRight}{ArrowUp}{ArrowDown}{Home}{End}');
+    await user.keyboard('{ArrowLeft}{ArrowRight}');
+    const board = screen.getByRole('region', { name: 'Interactive chess board' });
+    board.tabIndex = -1;
+    board.focus();
+    await user.keyboard('{ArrowUp}{ArrowDown}{Home}{End}');
     expect(onNavigate.mock.calls.map(([dir]) => dir)).toEqual([
       'prev',
       'next',
@@ -65,6 +70,56 @@ describe('ChessBoard ergonomics', () => {
     await user.click(input);
     await user.keyboard('{ArrowLeft}{ArrowRight}');
     expect(onNavigate).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    {
+      context: 'a focused tab',
+      controls: (
+        <div role="tablist">
+          <button role="tab">Paste PGN / FEN</button>
+        </div>
+      ),
+      focus: 'Paste PGN / FEN',
+      keys: ['ArrowLeft', 'ArrowRight'],
+    },
+    {
+      context: 'an open Appearance popover',
+      controls: <div role="dialog" aria-label="Appearance" />,
+      focus: 'Page content',
+      keys: ['ArrowLeft', 'ArrowRight'],
+    },
+    {
+      context: 'an open modal',
+      controls: <div role="dialog" aria-modal="true" aria-label="Import game" />,
+      focus: 'Page content',
+      keys: ['ArrowLeft', 'ArrowRight'],
+    },
+    {
+      context: 'vertical scrolling outside the board',
+      controls: null,
+      focus: 'Page content',
+      keys: ['ArrowUp', 'ArrowDown'],
+    },
+  ])('leaves keyboard events alone during $context', ({ controls, focus, keys }) => {
+    const onNavigate = vi.fn();
+
+    render(
+      <>
+        <button>Page content</button>
+        {controls}
+        <ChessBoard fen={STARTING_FEN} enableKeyboardNavigation onNavigate={onNavigate} />
+      </>,
+    );
+
+    const target = screen.getByRole(focus === 'Page content' ? 'button' : 'tab', { name: focus });
+    target.focus();
+    for (const key of keys) {
+      const event = createEvent.keyDown(target, { key, bubbles: true, cancelable: true });
+      fireEvent(target, event);
+      expect.soft(event.defaultPrevented, key).toBe(false);
+    }
+    expect(onNavigate.mock.calls).toEqual([]);
   });
 
   it('toggles board flip, coordinate labels, and sound effects from the board toolbar', async () => {
@@ -340,29 +395,92 @@ describe('PromotionPicker', () => {
     }
   });
 
-  it('lets the player choose an underpromotion piece (Knight) and cancels on Escape', async () => {
-    const user = userEvent.setup();
-    const onSelect = vi.fn();
-    const onCancel = vi.fn();
-
+  it('focuses Queen when the promotion dialog opens', () => {
     render(
       <PromotionPicker
         color="white"
         square="e8"
         orientation="white"
-        onSelect={onSelect}
-        onCancel={onCancel}
+        onSelect={vi.fn()}
+        onCancel={vi.fn()}
       />,
     );
 
-    expect(screen.getByRole('button', { name: /queen/i })).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: /rook/i })).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: /bishop/i })).toBeInTheDocument();
-
-    await user.click(screen.getByRole('button', { name: /knight/i }));
-    expect(onSelect).toHaveBeenCalledWith('n');
-
-    await user.keyboard('{Escape}');
-    expect(onCancel).toHaveBeenCalledTimes(1);
+    expect(screen.getByRole('button', { name: 'Promote to Queen' })).toHaveFocus();
   });
+
+  it('wraps Tab and Shift+Tab at the ends of the promotion choices', async () => {
+    const user = userEvent.setup();
+    render(
+      <>
+        <button>Before promotion</button>
+        <PromotionPicker
+          color="white"
+          square="e8"
+          orientation="white"
+          onSelect={vi.fn()}
+          onCancel={vi.fn()}
+        />
+        <button>After promotion</button>
+      </>,
+    );
+
+    const queen = screen.getByRole('button', { name: 'Promote to Queen' });
+    const knight = screen.getByRole('button', { name: 'Promote to Knight' });
+    knight.focus();
+    await user.tab();
+    expect.soft(queen, 'Tab from Knight').toHaveFocus();
+
+    queen.focus();
+    await user.tab({ shift: true });
+    expect(knight, 'Shift+Tab from Queen').toHaveFocus();
+  });
+
+  it.each(['Escape', 'selecting Knight'] as const)(
+    'restores focus to the prior control after %s',
+    async (dismissal) => {
+      const user = userEvent.setup();
+      const onSelect = vi.fn();
+      const onCancel = vi.fn();
+      function PromotionFlow() {
+        const [open, setOpen] = useState(false);
+        return (
+          <>
+            <button onClick={() => setOpen(true)}>Open promotion</button>
+            {open && (
+              <PromotionPicker
+                color="white"
+                square="e8"
+                orientation="white"
+                onSelect={(piece) => {
+                  onSelect(piece);
+                  setOpen(false);
+                }}
+                onCancel={() => {
+                  onCancel();
+                  setOpen(false);
+                }}
+              />
+            )}
+          </>
+        );
+      }
+      render(<PromotionFlow />);
+
+      const opener = screen.getByRole('button', { name: 'Open promotion' });
+      await user.click(opener);
+      const knight = screen.getByRole('button', { name: 'Promote to Knight' });
+      if (dismissal === 'Escape') {
+        knight.focus();
+        await user.keyboard('{Escape}');
+        expect(onCancel).toHaveBeenCalledOnce();
+      } else {
+        await user.click(knight);
+        expect(onSelect).toHaveBeenCalledWith('n');
+      }
+
+      expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+      expect(opener).toHaveFocus();
+    },
+  );
 });

@@ -4,6 +4,7 @@ import { formatScore, whiteBarPercent } from './score';
 import { StockfishWorkerAdapter, type UciWorker } from './StockfishWorkerAdapter';
 import { EngineCrashedError, EngineDisposedError, type EngineLine } from './types';
 import { parseBestMove, parseUciInfo } from './uci';
+import { EngineWorkerPool } from './workerPool';
 
 describe('UCI output parsing', () => {
   it.each([
@@ -132,6 +133,40 @@ function createAdapter() {
 }
 
 describe('StockfishWorkerAdapter', () => {
+  it('finalizes MultiPV with a deeper line ahead of a stale rank-one line', async () => {
+    vi.useFakeTimers();
+    const { adapter, workers } = createAdapter();
+    try {
+      const search = adapter.analyze(START, { multiPv: 2 });
+      await vi.advanceTimersByTimeAsync(0);
+      const worker = workers[0]!;
+      worker.emit('info depth 10 multipv 1 score cp 80 pv e2e4');
+      worker.emit('info depth 11 multipv 2 score cp 25 pv d2d4');
+      worker.emit('bestmove d2d4');
+
+      expect((await search)[0]).toMatchObject({ depth: 11, pv: ['d2d4'] });
+    } finally {
+      adapter.dispose();
+      vi.useRealTimers();
+    }
+  });
+
+  it('lists a first move once when a deeper rank overtakes its stale rank', async () => {
+    const { adapter, workers } = createAdapter();
+    const search = adapter.analyze(START, { multiPv: 2 });
+    await flush();
+    const worker = workers[0]!;
+    worker.emit('info depth 10 multipv 1 score cp 40 pv e2e4');
+    worker.emit('info depth 10 multipv 2 score cp 30 pv d2d4');
+    worker.emit('info depth 11 multipv 1 score cp 45 pv d2d4');
+    worker.emit('bestmove d2d4');
+
+    await expect(search).resolves.toEqual([
+      { multipv: 1, depth: 11, score: { type: 'cp', value: 45 }, pv: ['d2d4'] },
+    ]);
+    adapter.dispose();
+  });
+
   it('supersedes a running search: stops it, resolves it with its lines, and starts the next only after bestmove', async () => {
     const { adapter, workers } = createAdapter();
     const firstUpdates: EngineLine[][] = [];
@@ -208,6 +243,36 @@ describe('StockfishWorkerAdapter', () => {
 });
 
 describe('StockfishWorkerAdapter startup', () => {
+  it('settles the active and queued searches when the worker factory throws synchronously', async () => {
+    vi.useFakeTimers();
+    const failure = new Error('Worker creation blocked by CSP');
+    let queued: Promise<PromiseSettledResult<EngineLine[]>[]> | undefined;
+    const adapter = new StockfishWorkerAdapter({
+      createWorker: () => {
+        // Queue a second search while the first is inside the synchronous factory.
+        queued ??= Promise.allSettled([adapter.analyze(AFTER_E4)]);
+        throw failure;
+      },
+    });
+    try {
+      const active = Promise.allSettled([adapter.analyze(START)]);
+      const outcomes = active.then(async (first) => [...first, ...((await queued) ?? [])]);
+      const deadline = new Promise((resolve) => {
+        setTimeout(() => resolve('searches still pending after startup deadline'), 10_000);
+      });
+      const settled = Promise.race([outcomes, deadline]);
+
+      await vi.advanceTimersByTimeAsync(10_000);
+      expect(await settled).toMatchObject([
+        { status: 'rejected', reason: expect.any(Error) },
+        expect.anything(),
+      ]);
+    } finally {
+      adapter.dispose();
+      vi.useRealTimers();
+    }
+  });
+
   it('rejects the search when the worker never finishes the UCI handshake', async () => {
     vi.useFakeTimers();
     try {
@@ -225,6 +290,44 @@ describe('StockfishWorkerAdapter startup', () => {
       expect(silent.terminated).toBe(true);
     } finally {
       vi.useRealTimers();
+    }
+  });
+});
+
+describe('Stockfish worker pool', () => {
+  it('retries a crashed position on a fresh worker and keeps the completed batch results', async () => {
+    let crash!: (error: Error) => void;
+    const interruptedSearch = new Promise<EngineLine[]>((_, reject) => {
+      crash = reject;
+    });
+    const crashed = new FakeEngineAdapter();
+    crashed.analyze = () => interruptedSearch;
+    const healthy = new FakeEngineAdapter({
+      positions: { [AFTER_E4]: [fakeLine(1, { cp: 20 }, ['e7e5'])] },
+    });
+    const initialWorkers = [crashed, healthy];
+    const pool = new EngineWorkerPool({
+      size: 2,
+      engineFactory: () =>
+        initialWorkers.shift() ??
+        new FakeEngineAdapter({
+          positions: { [START]: [fakeLine(1, { cp: 30 }, ['e2e4'])] },
+        }),
+    });
+    try {
+      const batch = pool.map(
+        [START, AFTER_E4],
+        async (engine, fen) => {
+          const [line] = await engine.analyze(fen);
+          return line?.pv[0];
+        },
+        { onItemDone: () => crash(new EngineCrashedError('Stockfish did not start')) },
+      );
+
+      await expect(batch).resolves.toEqual(['e2e4', 'e7e5']);
+      expect(healthy.calls.map(({ fen }) => fen)).toEqual([AFTER_E4]);
+    } finally {
+      pool.dispose();
     }
   });
 });

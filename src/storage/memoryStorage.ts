@@ -8,11 +8,14 @@ import {
   type PuzzleStats,
   type UserPreferences,
 } from '../domain';
+import { createAbortError } from '../engine';
 import {
   applyPuzzleAttempt,
   emptyCheckmateProgress,
   emptyOpeningProgress,
+  mergeRetryCompletedPlies,
   normalizeCheckmateProgress,
+  normalizeGameReviewRecord,
   normalizePreferences,
   normalizePuzzleStats,
 } from './normalize';
@@ -57,6 +60,10 @@ export function createMemoryStorage(initial: MemoryStorageInitialState = {}): St
   });
 
   return {
+    getStorageMode: () => 'memory',
+    // Memory storage never changes mode.
+    subscribeStorageMode: () => () => {},
+
     async getPreferences() {
       return clone(preferences);
     },
@@ -77,8 +84,16 @@ export function createMemoryStorage(initial: MemoryStorageInitialState = {}): St
       return found ? clone(found) : null;
     },
 
-    async saveGameReview(record) {
-      gameReviews.set(record.id, clone(record));
+    async saveGameReview(record, options) {
+      if (options?.signal?.aborted) throw createAbortError();
+      // Synchronous read-modify-write: no other call can interleave between get and set.
+      const existing = options?.mergeRetryCompletedPlies
+        ? normalizeGameReviewRecord(gameReviews.get(record.id))
+        : null;
+      gameReviews.set(
+        record.id,
+        clone(existing ? mergeRetryCompletedPlies(record, existing) : record),
+      );
     },
 
     async deleteGameReview(id) {

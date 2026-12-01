@@ -133,10 +133,13 @@ describe('Checkmate Patterns workspace', () => {
   it('persists a catalog bookmark and restores it after remount for the Bookmarked filter', async () => {
     const user = userEvent.setup();
     const { unmount } = render(<CheckmatesWorkspace />);
-    await user.click(card('Back-Rank Mate').getByRole('button', { name: /bookmark/i }));
+    const bookmark = () => card('Back-Rank Mate').getByRole('button', { name: /bookmark/i });
+    expect.soft(bookmark()).toHaveAttribute('aria-pressed', 'false');
+    await user.click(bookmark());
     await waitFor(async () =>
       expect(await storage.getCheckmateProgress(BACK_RANK)).toMatchObject({ bookmarked: true }),
     );
+    expect.soft(bookmark()).toHaveAttribute('aria-pressed', 'true');
 
     unmount();
     render(<CheckmatesWorkspace />);
@@ -365,7 +368,7 @@ describe('Checkmate Patterns workspace', () => {
     );
   });
 
-  it('hands off the playable black-side exercise setup to Practice vs Bot after checkmate', async () => {
+  it('hands off the playable black-side exercise setup to Bot sparring after checkmate', async () => {
     const user = userEvent.setup();
     render(<CheckmatesWorkspace />);
     await openPattern(user, 'Epaulette Mate');
@@ -374,7 +377,7 @@ describe('Checkmate Patterns workspace', () => {
 
     playBoardMove('g5', 'e3');
     expect(screen.getByRole('region', { name: 'Exercise complete' })).toBeVisible();
-    await user.click(screen.getByRole('button', { name: 'Practice vs Bot' }));
+    await user.click(screen.getByRole('button', { name: /vs\.? bot/i }));
 
     expect(useAppStore.getState()).toMatchObject({
       activeWorkspace: 'bots',
@@ -388,7 +391,7 @@ describe('Checkmate Patterns workspace', () => {
 
   it.each([
     ['Open in Analysis', 'analysis'],
-    ['Practice vs Bot', 'bots'],
+    ['Spar vs. Bot', 'bots'],
   ])('hands off the current walkthrough position with %s', async (label, workspace) => {
     const user = userEvent.setup();
     render(<CheckmatesWorkspace />);
@@ -616,7 +619,7 @@ describe('live Checkmate Pattern Drill Mode', () => {
     },
   );
 
-  it('hands off the stalemate to Analysis and the exercise setup to Practice vs Bot', async () => {
+  it('hands off the stalemate to Analysis and the exercise setup to Bot sparring', async () => {
     const { user } = await openLiveDrill(null);
     playBoardMove('e7', 'f7');
     expect(drillFeedback()).toHaveTextContent(/stalemate/i);
@@ -627,7 +630,7 @@ describe('live Checkmate Pattern Drill Mode', () => {
       handoff: { sourceWorkspace: 'checkmates', fen: STALEMATE_FEN },
     });
 
-    await user.click(screen.getByRole('button', { name: 'Practice vs Bot' }));
+    await user.click(screen.getByRole('button', { name: /vs\.? bot/i }));
     expect(useAppStore.getState()).toMatchObject({
       activeWorkspace: 'bots',
       handoff: { sourceWorkspace: 'checkmates', fen: LIVE_START },

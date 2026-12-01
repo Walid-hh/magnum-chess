@@ -1,0 +1,3 @@
+# Hybrid Live Drill Mode with Heuristic Fallback
+
+Most Checkmate Pattern Exercises follow scripted solutions, but endgame Checkmate Patterns also offer Live Drill: any legal move is accepted, Stockfish picks the defender's reply and the Hint Ladder move under a short search limit, and a deterministic heuristic in `src/checkmates/liveDrill.ts` takes over when there is no engine or it fails. Hints skip engine moves that would complete a threefold repetition. We chose this over authoring static move trees, which cannot cover the many legal paths of an endgame mate, accepting that replies vary between devices, that the fallback is a heuristic rather than a solver (so it defends and hints less accurately than Stockfish), and that there are two move sources to keep working.

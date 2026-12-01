@@ -48,7 +48,7 @@ it('marks the current Hint Ladder step and clears it on Next Puzzle', async ({
   expect(currentSteps()).toHaveLength(0);
 });
 
-it('scrubs Puzzle history with board controls and arrow keys and resumes the same attempt', async ({
+it('scrubs Puzzle history with board controls and arrow keys and keeps the viewed position when a hint is requested', async ({
   onTestFinished,
 }) => {
   setStorageRepository(createMemoryStorage());
@@ -61,7 +61,7 @@ it('scrubs Puzzle history with board controls and arrow keys and resumes the sam
   render(<PuzzlesWorkspace />);
   fireEvent.click(screen.getByRole('button', { name: 'Classic Puzzles' }));
   fireEvent.change(screen.getByRole('combobox', { name: 'Theme' }), {
-    target: { value: 'mateIn3' },
+    target: { value: 'sacrifice' },
   });
   expect(screen.getByRole('heading', { name: "Légal's Mate" })).toBeInTheDocument();
 
@@ -98,6 +98,11 @@ it('scrubs Puzzle history with board controls and arrow keys and resumes the sam
   expect(board).toHaveAttribute('data-fen', AFTER_G6);
   clickNavigation('Go to end');
   expect(board).toHaveAttribute('data-fen', AFTER_BXD1);
+
+  clickNavigation('Previous move');
+  fireEvent.click(screen.getByRole('button', { name: 'Hint: Concept' }));
+  expect.soft(board).toHaveAttribute('data-fen', AFTER_NXE5);
+  clickNavigation('Go to end');
 
   await act(async () => {
     ground.selectSquare('c4');

@@ -1,4 +1,5 @@
-import { useEffect, useRef, type ReactNode, type RefObject } from 'react';
+import { useEffect, useLayoutEffect, useRef, type ReactNode, type RefObject } from 'react';
+import { createPortal } from 'react-dom';
 import { Check, Moon, Sun, X } from 'lucide-react';
 import atelierBlackKnight from '../../assets/pieces/atelier/bN.svg';
 import atelierWhiteKnight from '../../assets/pieces/atelier/wN.svg';
@@ -26,16 +27,46 @@ const BUNDLED_KNIGHTS = {
   modern: { white: modernWhiteKnight, black: modernBlackKnight },
 };
 
+/** Gap kept between the popover and the viewport edges. */
+const VIEWPORT_MARGIN = 8;
+
+/** `below` hangs under the mobile top bar; `beside` sits to the right of the desktop rail. */
+export type AppearancePlacement = 'below' | 'beside';
+
+/** Sets the offsets shell.css reads, keeping the popover inside the viewport. */
+function anchorPopover(popover: HTMLElement, trigger: Element, placement: AppearancePlacement) {
+  const anchor = trigger.getBoundingClientRect();
+  const viewportWidth = document.documentElement.clientWidth || window.innerWidth;
+  const viewportHeight = document.documentElement.clientHeight || window.innerHeight;
+  const width = popover.offsetWidth;
+  const setOffset = (name: string, pixels: number) =>
+    popover.style.setProperty(name, `${Math.round(Math.max(VIEWPORT_MARGIN, pixels))}px`);
+
+  // `below` aligns right edges; `beside` clears the rail's inline padding and border.
+  const left = placement === 'below' ? anchor.right - width : anchor.right + 21;
+  setOffset('--appearance-left', Math.min(left, viewportWidth - width - VIEWPORT_MARGIN));
+  if (placement === 'below') {
+    setOffset('--appearance-top', anchor.bottom + 12);
+  } else {
+    // Capped, so a trigger high up in the viewport still leaves the popover room.
+    setOffset('--appearance-bottom', Math.min(viewportHeight - anchor.bottom, viewportHeight / 4));
+  }
+}
+
 export interface AppearancePopoverProps {
   id: string;
+  placement: AppearancePlacement;
   /** The button that opened the popover; clicks on it are left to its own toggle. */
   triggerRef: RefObject<HTMLButtonElement | null>;
   /** `restoreFocus` hands focus back to the trigger; otherwise it stays where the user put it. */
   onClose: (options?: { restoreFocus?: boolean }) => void;
 }
 
-/** Non-modal, anchored picker. Every choice applies and saves immediately. */
-export function AppearancePopover({ id, triggerRef, onClose }: AppearancePopoverProps) {
+/**
+ * Non-modal, anchored picker. Every choice applies and saves immediately. It renders in
+ * `document.body`, outside the stacking contexts of the shell's sticky bars.
+ */
+export function AppearancePopover({ id, placement, triggerRef, onClose }: AppearancePopoverProps) {
   const theme = useAppStore((s) => s.preferences.theme);
   const appTheme = useAppStore((s) => s.preferences.appTheme);
   const boardOverride = useAppStore((s) => s.preferences.boardTheme);
@@ -48,6 +79,24 @@ export function AppearancePopover({ id, triggerRef, onClose }: AppearancePopover
   const dialogRef = useRef<HTMLDivElement>(null);
   const activeBoard = resolveBoardTheme(appTheme, boardOverride);
   const pairedBoard = getBoardThemeMeta(getDefaultBoardThemeForAppTheme(appTheme));
+
+  useLayoutEffect(() => {
+    const popover = dialogRef.current;
+    const trigger = triggerRef.current;
+    if (!popover || !trigger) return;
+    const update = () => anchorPopover(popover, trigger, placement);
+    update();
+    // The trigger changes width while the desktop rail collapses or expands.
+    const observer = typeof ResizeObserver === 'function' ? new ResizeObserver(update) : null;
+    observer?.observe(trigger);
+    window.addEventListener('resize', update);
+    window.addEventListener('scroll', update, true);
+    return () => {
+      observer?.disconnect();
+      window.removeEventListener('resize', update);
+      window.removeEventListener('scroll', update, true);
+    };
+  }, [placement, triggerRef]);
 
   useEffect(() => {
     dialogRef.current?.focus({ preventScroll: true });
@@ -79,6 +128,31 @@ export function AppearancePopover({ id, triggerRef, onClose }: AppearancePopover
         event.preventDefault();
         event.stopPropagation();
         onClose({ restoreFocus: true });
+      } else if (event.key === 'Tab') {
+        keepTabOrder(event);
+      }
+    };
+    // The portal sits at the end of <body>, so Tab is steered as if the popover still followed
+    // its trigger.
+    const keepTabOrder = (event: KeyboardEvent) => {
+      const popover = dialogRef.current;
+      const trigger = triggerRef.current;
+      const buttons = popover?.querySelectorAll<HTMLButtonElement>('button:not(:disabled)');
+      const first = buttons?.[0];
+      const last = buttons?.[buttons.length - 1];
+      if (!trigger || !first || !last) return;
+      const focused = document.activeElement;
+      if (event.shiftKey) {
+        if (focused === popover || focused === first) {
+          event.preventDefault();
+          trigger.focus();
+        }
+      } else if (focused === trigger) {
+        event.preventDefault();
+        first.focus();
+      } else if (focused === last) {
+        // Not prevented: the browser's own Tab then moves on from the trigger.
+        trigger.focus();
       }
     };
     // Keyboard users who Tab out of the non-modal popover should not leave it covering the page.
@@ -103,11 +177,12 @@ export function AppearancePopover({ id, triggerRef, onClose }: AppearancePopover
     };
   }, [onClose, triggerRef]);
 
-  return (
+  return createPortal(
     <div
       ref={dialogRef}
       id={id}
       className="appearance-popover"
+      data-placement={placement}
       role="dialog"
       aria-label="Appearance"
       tabIndex={-1}
@@ -237,7 +312,8 @@ export function AppearancePopover({ id, triggerRef, onClose }: AppearancePopover
       </Section>
 
       <p className="appearance-note">Saved locally · Instant preview</p>
-    </div>
+    </div>,
+    document.body,
   );
 }
 

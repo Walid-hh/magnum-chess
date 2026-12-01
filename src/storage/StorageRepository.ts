@@ -7,13 +7,40 @@ import type {
   UserPreferences,
 } from '../domain';
 
+/** `memory` means records last only for this session. */
+export type StorageMode = 'indexeddb' | 'memory';
+
+export type StorageModeListener = (mode: StorageMode, reason?: string) => void;
+
+export interface SaveGameReviewOptions {
+  /** Abort the write; see `saveGameReview`. */
+  signal?: AbortSignal;
+  /**
+   * Keep the `retryCompletedPlies` already stored for this record, merged with the new ones in one
+   * atomic step, so a save never drops Retry Drill positions solved in another tab.
+   */
+  mergeRetryCompletedPlies?: boolean;
+}
+
 export interface StorageRepository {
+  /** Where records are currently kept. */
+  getStorageMode?: () => StorageMode;
+  /**
+   * Be told when the storage mode changes; returns an unsubscribe function. Read `getStorageMode`
+   * for the current value, as past changes are not replayed.
+   */
+  subscribeStorageMode?: (listener: StorageModeListener) => () => void;
+
   getPreferences(): Promise<UserPreferences>;
   savePreferences(patch: Partial<UserPreferences>): Promise<UserPreferences>;
 
   listGameReviews(): Promise<GameReviewRecord[]>;
   getGameReview(id: string): Promise<GameReviewRecord | null>;
-  saveGameReview(record: GameReviewRecord): Promise<void>;
+  /**
+   * Create or replace one Game Review. When `signal` aborts before the write has committed, nothing
+   * is written and the call rejects with an `AbortError`.
+   */
+  saveGameReview(record: GameReviewRecord, options?: SaveGameReviewOptions): Promise<void>;
   deleteGameReview(id: string): Promise<void>;
 
   listOpeningProgress(): Promise<OpeningProgress[]>;

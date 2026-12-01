@@ -1,4 +1,12 @@
-import { useCallback, useId, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
+import {
+  useCallback,
+  useEffect,
+  useId,
+  useRef,
+  useState,
+  useSyncExternalStore,
+  type ReactNode,
+} from 'react';
 import {
   BookOpen,
   Bot,
@@ -11,8 +19,11 @@ import {
   Puzzle,
   SearchCheck,
   Sun,
+  TriangleAlert,
+  X,
 } from 'lucide-react';
 import type { WorkspaceId } from '../../domain';
+import { useOfflineReadiness, type OfflineReadiness } from '../../lib/offlineStatus';
 import { useAppStore } from '../../store/useAppStore';
 import { AppearancePopover } from './AppearancePopover';
 import { BrandMark } from './BrandMark';
@@ -33,6 +44,12 @@ const NAV_ITEMS: NavItem[] = [
   { id: 'puzzles', label: 'Puzzles', shortLabel: 'Puzzles', icon: Puzzle },
   { id: 'bots', label: 'Bots', shortLabel: 'Bots', icon: Bot },
 ];
+
+const OFFLINE_LABELS: Record<OfflineReadiness, string> = {
+  ready: 'Offline ready',
+  caching: 'Caching offline…',
+  'online-only': 'Online only',
+};
 
 /** `compact` and `wide` are desktop layouts; they differ only in the automatic rail state. */
 type ShellLayout = 'mobile' | 'compact' | 'wide';
@@ -69,6 +86,35 @@ function subscribeToViewport(onChange: () => void): () => void {
   };
 }
 
+/** Non-blocking: every workspace stays usable while it shows. */
+function StorageWarning() {
+  const degraded = useAppStore((s) => s.storageDegraded);
+  const watchStorageMode = useAppStore((s) => s.watchStorageMode);
+  const [dismissed, setDismissed] = useState(false);
+
+  useEffect(() => watchStorageMode(), [watchStorageMode]);
+
+  if (!degraded || dismissed) return null;
+  return (
+    <div className="storage-warning" role="alert">
+      <TriangleAlert size={15} aria-hidden="true" />
+      <p>
+        <strong>Temporary storage.</strong> Progress is kept in session memory only and won’t
+        survive a reload.
+      </p>
+      <button
+        type="button"
+        className="icon-btn"
+        aria-label="Dismiss storage warning"
+        title="Dismiss"
+        onClick={() => setDismissed(true)}
+      >
+        <X size={15} aria-hidden="true" />
+      </button>
+    </div>
+  );
+}
+
 export interface AppShellProps {
   children: ReactNode;
 }
@@ -80,6 +126,9 @@ export function AppShell({ children }: AppShellProps) {
   const setWorkspace = useAppStore((s) => s.setWorkspace);
   const toggleTheme = useAppStore((s) => s.toggleTheme);
   const setSidebarCollapsed = useAppStore((s) => s.setSidebarCollapsed);
+
+  const offlineReadiness = useOfflineReadiness();
+  const offlineLabel = OFFLINE_LABELS[offlineReadiness];
 
   const layout = useSyncExternalStore(subscribeToViewport, readShellLayout);
   const isMobile = layout === 'mobile';
@@ -113,7 +162,7 @@ export function AppShell({ children }: AppShellProps) {
     </button>
   );
 
-  // The Appearance trigger and its popover stay adjacent, so Tab moves from one into the other.
+  // The popover portals to <body> and anchors itself to this trigger.
   const appearanceControl = (
     <>
       <button
@@ -133,6 +182,7 @@ export function AppShell({ children }: AppShellProps) {
       {appearanceOpen && (
         <AppearancePopover
           id={appearanceId}
+          placement={isMobile ? 'below' : 'beside'}
           triggerRef={appearanceTriggerRef}
           onClose={closeAppearance}
         />
@@ -211,16 +261,20 @@ export function AppShell({ children }: AppShellProps) {
             {colorModeToggle}
             <span
               className="status-pill magnum-offline"
-              title={collapsed ? 'Offline ready' : undefined}
+              data-state={offlineReadiness}
+              title={collapsed ? offlineLabel : undefined}
             >
               <span className="status-dot" aria-hidden="true" />
-              <span className="magnum-rail-label">Offline ready</span>
+              <span className="magnum-rail-label">{offlineLabel}</span>
             </span>
           </div>
         </aside>
       )}
 
-      <main className="magnum-main">{children}</main>
+      <main className="magnum-main">
+        <StorageWarning />
+        {children}
+      </main>
 
       {isMobile && (
         <nav className="magnum-tabbar" aria-label="Mobile workspaces">

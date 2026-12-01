@@ -8,23 +8,29 @@ import {
   type PuzzleStats,
   type UserPreferences,
 } from '../domain';
+import { createAbortError } from '../engine';
 import { createMemoryStorage } from './memoryStorage';
 import {
   applyPuzzleAttempt,
   emptyCheckmateProgress,
   emptyOpeningProgress,
+  mergeRetryCompletedPlies,
   normalizeCheckmateProgress,
   normalizeGameReviewRecord,
   normalizeOpeningProgress,
   normalizePreferences,
   normalizePuzzleStats,
 } from './normalize';
-import type { StorageRepository } from './StorageRepository';
+import type { StorageModeListener, StorageRepository } from './StorageRepository';
 
 export const PREFERENCES_STORAGE_KEY = 'magnum-chess:preferences:v1';
 export const DEFAULT_DB_NAME = 'magnum-chess-db';
 export const DB_VERSION = 2;
 const PUZZLE_STATS_KEY = 'singleton';
+/** Waits before each retry of a failed IndexedDB open. */
+const OPEN_RETRY_DELAYS_MS = [50, 200];
+/** How long a blocked upgrade may wait for the other tab to close its connection. */
+const BLOCKED_GRACE_MS = 1_000;
 
 interface MagnumChessDB extends DBSchema {
   gameReviews: {
@@ -70,17 +76,44 @@ export interface BrowserStorageOptions {
   dbName?: string;
 }
 
+class BlockedUpgradeError extends Error {
+  constructor() {
+    super('IndexedDB upgrade blocked by another open tab');
+    this.name = 'BlockedUpgradeError';
+  }
+}
+
+/** Failures another attempt cannot fix: a newer database, or a block that outlasted its grace. */
+function isPermanentOpenError(error: unknown): boolean {
+  const name = (error as { name?: unknown } | null)?.name;
+  return name === 'VersionError' || name === 'BlockedUpgradeError';
+}
+
 export function createBrowserStorage(options: BrowserStorageOptions = {}): StorageRepository {
   const dbName = options.dbName ?? DEFAULT_DB_NAME;
   let dbPromise: Promise<IDBPDatabase<MagnumChessDB>> | null = null;
-  // Once IndexedDB fails to open, keep everything in memory for this session so the app never
-  // hangs on a rejected database and records are not split across two stores.
+  // Once IndexedDB keeps failing to open, keep everything in memory for this session so the app
+  // never hangs on a rejected database and records are not split across two stores.
   let fallback: StorageRepository | null = null;
+  const modeListeners = new Set<StorageModeListener>();
 
-  /** Open the database, rejecting instead of waiting when another tab blocks the upgrade. */
+  const enterFallback = (reason: string) => {
+    if (fallback) return;
+    fallback = createMemoryStorage();
+    for (const listener of [...modeListeners]) {
+      try {
+        listener('memory', reason);
+      } catch {
+        // A failing listener must not fail the storage call that triggered the fallback.
+      }
+    }
+  };
+
+  /** Open the database, rejecting if another tab keeps the upgrade blocked. */
   const openDatabase = () =>
     new Promise<IDBPDatabase<MagnumChessDB>>((resolve, reject) => {
       let abandoned = false;
+      let blockedTimer: ReturnType<typeof setTimeout> | undefined;
       openDB<MagnumChessDB>(dbName, DB_VERSION, {
         upgrade(db) {
           if (!db.objectStoreNames.contains('gameReviews')) {
@@ -98,8 +131,11 @@ export function createBrowserStorage(options: BrowserStorageOptions = {}): Stora
           }
         },
         blocked() {
-          abandoned = true;
-          reject(new Error('IndexedDB upgrade blocked by another open tab'));
+          // Wait on this request: a second one would only queue behind it.
+          blockedTimer ??= setTimeout(() => {
+            abandoned = true;
+            reject(new BlockedUpgradeError());
+          }, BLOCKED_GRACE_MS);
         },
         blocking(_currentVersion, _blockedVersion, event) {
           // Never hold up another tab's upgrade.
@@ -110,12 +146,27 @@ export function createBrowserStorage(options: BrowserStorageOptions = {}): Stora
           // The browser closed the connection; reopen on the next call.
           dbPromise = null;
         },
-      }).then((db) => {
-        // A blocked request still succeeds once the other tab lets go; don't leak it.
-        if (abandoned) db.close();
-        else resolve(db);
-      }, reject);
+      })
+        .then((db) => {
+          // A blocked request still succeeds once the other tab lets go; don't leak it.
+          if (abandoned) db.close();
+          else resolve(db);
+        }, reject)
+        .finally(() => clearTimeout(blockedTimer));
     });
+
+  /** Open the database, retrying failures that may be transient. */
+  const openWithRetry = async () => {
+    for (let attempt = 0; ; attempt++) {
+      try {
+        return await openDatabase();
+      } catch (error) {
+        const delay = OPEN_RETRY_DELAYS_MS[attempt];
+        if (delay === undefined || isPermanentOpenError(error)) throw error;
+        await new Promise((resolve) => setTimeout(resolve, delay));
+      }
+    }
+  };
 
   /** Resolve the open database, or `null` when this session runs on the in-memory fallback. */
   const getDb = async (): Promise<IDBPDatabase<MagnumChessDB> | null> => {
@@ -123,15 +174,15 @@ export function createBrowserStorage(options: BrowserStorageOptions = {}): Stora
       return null;
     }
     if (typeof indexedDB === 'undefined') {
-      fallback = createMemoryStorage();
+      enterFallback('IndexedDB is not available in this browser');
       return null;
     }
     try {
-      dbPromise ??= openDatabase();
+      dbPromise ??= openWithRetry();
       return await dbPromise;
-    } catch {
+    } catch (error) {
       dbPromise = null;
-      fallback ??= createMemoryStorage();
+      enterFallback(error instanceof Error ? error.message : 'IndexedDB could not be opened');
       return null;
     }
   };
@@ -139,6 +190,15 @@ export function createBrowserStorage(options: BrowserStorageOptions = {}): Stora
   const memory = () => fallback as StorageRepository;
 
   return {
+    getStorageMode: () => (fallback || typeof indexedDB === 'undefined' ? 'memory' : 'indexeddb'),
+
+    subscribeStorageMode(listener) {
+      modeListeners.add(listener);
+      return () => {
+        modeListeners.delete(listener);
+      };
+    },
+
     async getPreferences() {
       return readStoredPreferencesSync();
     },
@@ -165,10 +225,37 @@ export function createBrowserStorage(options: BrowserStorageOptions = {}): Stora
       return normalizeGameReviewRecord(await db.get('gameReviews', id));
     },
 
-    async saveGameReview(record) {
+    async saveGameReview(record, options) {
+      const signal = options?.signal;
+      if (signal?.aborted) throw createAbortError();
       const db = await getDb();
-      if (!db) return memory().saveGameReview(record);
-      await db.put('gameReviews', record);
+      if (!db) return memory().saveGameReview(record, options);
+      // The signal may have aborted while the database was opening.
+      if (signal?.aborted) throw createAbortError();
+      const tx = db.transaction('gameReviews', 'readwrite');
+      const abort = () => {
+        try {
+          tx.abort();
+        } catch {
+          // Already committing or finished: the write can no longer be taken back here.
+        }
+      };
+      signal?.addEventListener('abort', abort, { once: true });
+      const write = async () => {
+        // Overlapping readwrite transactions run one after another, even across tabs, so nothing
+        // can be written between this read and the put.
+        const existing = options?.mergeRetryCompletedPlies
+          ? normalizeGameReviewRecord(await tx.store.get(record.id))
+          : null;
+        await tx.store.put(existing ? mergeRetryCompletedPlies(record, existing) : record);
+      };
+      try {
+        await Promise.all([write(), tx.done]);
+      } catch (error) {
+        throw signal?.aborted ? createAbortError() : error;
+      } finally {
+        signal?.removeEventListener('abort', abort);
+      }
     },
 
     async deleteGameReview(id) {
@@ -264,10 +351,14 @@ export function createBrowserStorage(options: BrowserStorageOptions = {}): Stora
       const db = await getDb();
       if (!db) return memory().recordPuzzleAttempt(outcome);
       const tx = db.transaction('puzzleStats', 'readwrite');
-      const current = normalizePuzzleStats(await tx.store.get(PUZZLE_STATS_KEY));
-      const next = applyPuzzleAttempt(current, outcome);
-      await tx.store.put(next, PUZZLE_STATS_KEY);
-      await tx.done;
+      const update = async () => {
+        const current = normalizePuzzleStats(await tx.store.get(PUZZLE_STATS_KEY));
+        const next = applyPuzzleAttempt(current, outcome);
+        await tx.store.put(next, PUZZLE_STATS_KEY);
+        return next;
+      };
+      // Watching `tx.done` alongside the write keeps a failed transaction from going unhandled.
+      const [next] = await Promise.all([update(), tx.done]);
       return next;
     },
 

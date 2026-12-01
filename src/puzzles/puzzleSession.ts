@@ -205,10 +205,21 @@ export function requestHint(session: PuzzleSession): PuzzleSession {
   return { ...session, hintTier: (session.hintTier + 1) as HintTier, assisted: true };
 }
 
+/** Numbered mate themes, indexed by the player moves they promise, minus one. */
+const NUMBERED_MATE_THEMES: readonly PuzzleTheme[] = ['mateIn1', 'mateIn2', 'mateIn3'];
+
+/** The theme behind the Concept cue; a numbered mate counts down as the solution advances. */
+function getConceptTheme(session: PuzzleSession): PuzzleTheme | null {
+  const theme = getPrimaryTheme(session.puzzle.themes);
+  if (!theme || !NUMBERED_MATE_THEMES.includes(theme)) return theme;
+  const movesLeft = Math.ceil((session.puzzle.moves.length - session.cursor) / 2);
+  return NUMBERED_MATE_THEMES[movesLeft - 1] ?? theme;
+}
+
 /** Everything the Hint Ladder has revealed so far for the current solution move. */
 export function getPuzzleHint(session: PuzzleSession): PuzzleHint {
   const tier = session.hintTier;
-  const theme = getPrimaryTheme(session.puzzle.themes);
+  const theme = getConceptTheme(session);
   const expected = session.puzzle.moves[session.cursor];
   const target = expected && session.status === 'playing' ? tryMove(session.fen, expected) : null;
   return {

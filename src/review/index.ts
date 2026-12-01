@@ -50,6 +50,7 @@ export {
   type RetryAttempt,
   type RetryAttemptVerdict,
   type RetryDrillHint,
+  type RetryDrillMode,
   type RetryDrillMoment,
   type RetryDrillSide,
   type RetryDrillState,

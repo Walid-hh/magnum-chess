@@ -1,7 +1,10 @@
 import {
   DEFAULT_PUZZLE_STATS,
+  MOVE_CLASSIFICATIONS,
   type CheckmateProgress,
+  type EvaluatedMove,
   type GameReviewRecord,
+  type GameSource,
   type OpeningProgress,
   DEFAULT_USER_PREFERENCES,
   isAppThemeId,
@@ -190,32 +193,98 @@ export function normalizeCheckmateProgress(
   };
 }
 
-/** Fill defaults for a saved Game Review read back from browser storage. */
+/** Rebuild one stored move from its known fields; `null` when a required field is invalid. */
+function normalizeEvaluatedMove(value: unknown): EvaluatedMove | null {
+  if (!value || typeof value !== 'object') return null;
+  const { ply, san, uci, fen, evalCp, mateIn, bestMoveUci, bestMoveSan, cpLoss, ...input } =
+    value as Record<string, unknown>;
+  const classification = MOVE_CLASSIFICATIONS.find((known) => known === input.classification);
+  if (
+    typeof ply !== 'number' ||
+    !Number.isInteger(ply) ||
+    typeof san !== 'string' ||
+    typeof uci !== 'string' ||
+    typeof fen !== 'string' ||
+    !classification ||
+    // A mate score stores `evalCp: null`; a centipawn score stores `mateIn: null`.
+    !(evalCp === null || (typeof evalCp === 'number' && Number.isFinite(evalCp))) ||
+    !(mateIn === null || (typeof mateIn === 'number' && Number.isInteger(mateIn)))
+  ) {
+    return null;
+  }
+  return {
+    ply,
+    san,
+    uci,
+    fen,
+    classification,
+    evalCp,
+    mateIn,
+    ...(typeof bestMoveUci === 'string' && bestMoveUci ? { bestMoveUci } : {}),
+    ...(typeof bestMoveSan === 'string' && bestMoveSan ? { bestMoveSan } : {}),
+    ...(typeof cpLoss === 'number' && Number.isFinite(cpLoss) ? { cpLoss } : {}),
+  };
+}
+
+const GAME_SOURCES: readonly GameSource[] = ['pgn', 'fen', 'manual', 'chesscom', 'lichess'];
+
+/**
+ * Fill defaults for a saved Game Review read back from browser storage. Only known fields are kept;
+ * an invalid optional field is omitted.
+ */
 export function normalizeGameReviewRecord(raw: unknown): GameReviewRecord | null {
   if (!raw || typeof raw !== 'object') {
     return null;
   }
-  const input = raw as Partial<GameReviewRecord> & Record<string, unknown>;
+  const input = raw as Record<string, unknown>;
   if (typeof input.id !== 'string') {
     return null;
   }
   const timestamp = typeof input.updatedAt === 'string' ? input.updatedAt : '';
-  // Keep player fields out of the spread so invalid values are omitted rather than carried through.
-  const { whitePlayer, blackPlayer, whiteAvatarUrl, blackAvatarUrl, ...stored } = input;
+  const {
+    opening,
+    result,
+    whitePlayer,
+    blackPlayer,
+    whiteAvatarUrl,
+    blackAvatarUrl,
+    whiteAccuracy,
+    blackAccuracy,
+  } = input;
+  const source = GAME_SOURCES.find((known) => known === input.source);
   return {
-    ...stored,
-    ...(typeof whitePlayer === 'string' ? { whitePlayer } : {}),
-    ...(typeof blackPlayer === 'string' ? { blackPlayer } : {}),
-    ...(isTrustedChesscomAvatarUrl(whiteAvatarUrl) ? { whiteAvatarUrl } : {}),
-    ...(isTrustedChesscomAvatarUrl(blackAvatarUrl) ? { blackAvatarUrl } : {}),
     id: input.id,
     title: typeof input.title === 'string' ? input.title : 'Untitled game',
     pgn: typeof input.pgn === 'string' ? input.pgn : '',
     createdAt: typeof input.createdAt === 'string' ? input.createdAt : timestamp,
     updatedAt: timestamp,
-    moves: Array.isArray(input.moves) ? input.moves : [],
+    moves: Array.isArray(input.moves)
+      ? input.moves.map(normalizeEvaluatedMove).filter((move) => move !== null)
+      : [],
     retryCompletedPlies: Array.isArray(input.retryCompletedPlies)
       ? input.retryCompletedPlies.filter((ply): ply is number => Number.isInteger(ply))
       : [],
+    ...(typeof opening === 'string' ? { opening } : {}),
+    ...(typeof result === 'string' ? { result } : {}),
+    ...(source ? { source } : {}),
+    ...(typeof whitePlayer === 'string' ? { whitePlayer } : {}),
+    ...(typeof blackPlayer === 'string' ? { blackPlayer } : {}),
+    ...(isTrustedChesscomAvatarUrl(whiteAvatarUrl) ? { whiteAvatarUrl } : {}),
+    ...(isTrustedChesscomAvatarUrl(blackAvatarUrl) ? { blackAvatarUrl } : {}),
+    ...(typeof whiteAccuracy === 'number' && Number.isFinite(whiteAccuracy)
+      ? { whiteAccuracy }
+      : {}),
+    ...(typeof blackAccuracy === 'number' && Number.isFinite(blackAccuracy)
+      ? { blackAccuracy }
+      : {}),
   };
+}
+
+/** `record` with the Retry Drill positions solved in `existing` added, sorted and unique. */
+export function mergeRetryCompletedPlies(
+  record: GameReviewRecord,
+  existing: GameReviewRecord,
+): GameReviewRecord {
+  const plies = new Set([...existing.retryCompletedPlies, ...record.retryCompletedPlies]);
+  return { ...record, retryCompletedPlies: [...plies].sort((a, b) => a - b) };
 }

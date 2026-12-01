@@ -1,14 +1,16 @@
 /* Board Themes, selected by `data-board-theme` on <html> and shared by ChessBoard, MiniBoard and
    the promotion picker. Walnut is the base palette. Coordinate colors keep at least 4.5:1 contrast
-   on plain squares (translucent last-move/selected highlights can drop that to ~3:1 on the darker
-   boards); highlight and rim colors mirror src/domain/appearance.ts. */
+   against a plain square or their dark halo; highlight and rim colors mirror
+   src/domain/appearance.ts. */
 
 :root {
   /* Hint Ladder amber stays the same on every Board Theme. */
   --board-hint: #e5a93c;
-  /* Light coordinates on dark squares keep a dark halo so they stay legible under the translucent
-     last-move/selected highlights. */
-  --board-coord-halo: 0 0 2px rgb(0 0 0 / 0.65), 0 1px 1px rgb(0 0 0 / 0.5);
+  /* White coordinates on dark squares carry a tight dark halo, so their edges stay crisp when a
+     translucent last-move/selected highlight lightens the square. */
+  --board-coord-halo:
+    0 0 1px rgb(0 0 0 / 0.95), 0 0 2px rgb(0 0 0 / 0.9), 0 0 4px rgb(0 0 0 / 0.6),
+    0 1px 1px rgb(0 0 0 / 0.75);
 }
 
 :root,

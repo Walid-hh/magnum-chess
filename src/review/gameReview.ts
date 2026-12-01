@@ -43,7 +43,10 @@ export interface RunGameReviewOptions {
   /** Number of pool workers (clamped to 2–4). Defaults to the device's core count. */
   poolSize?: number;
   depth?: number;
-  /** When given, the completed Game Review is saved here. Nothing is saved on cancel or error. */
+  /**
+   * When given, the completed Game Review is saved here. Nothing stays saved on cancel or error,
+   * even when the cancel arrives while the save is in flight.
+   */
   storage?: StorageRepository;
   /**
    * Called when saving the completed Game Review fails. The computed review is still returned,
@@ -115,6 +118,36 @@ function reviewTitle(headers: Readonly<Record<string, string>>, opening?: string
   const { White: white, Black: black } = headers;
   if (white && black) return `${white} vs ${black}`;
   return opening ? `Game Review: ${opening}` : 'Game Review';
+}
+
+/**
+ * Save a completed Game Review, leaving nothing saved when `signal` aborts before the save has
+ * settled. Throws an `AbortError` on cancel; other save failures go to `onSaveError`.
+ */
+async function saveUnlessCancelled(
+  record: GameReviewRecord,
+  storage: StorageRepository,
+  { id, signal, onSaveError }: RunGameReviewOptions,
+): Promise<void> {
+  // A caller-chosen id may already hold a Game Review that a cancel has to leave in place.
+  const previous = id ? await storage.getGameReview(id).catch(() => null) : null;
+  if (signal?.aborted) throw createAbortError();
+  try {
+    await storage.saveGameReview(record, { signal });
+  } catch (error) {
+    if (signal?.aborted) throw createAbortError();
+    onSaveError?.(error);
+    return;
+  }
+  if (!signal?.aborted) return;
+  // The storage still wrote the record after the cancel, so undo it.
+  try {
+    if (previous) await storage.saveGameReview(previous);
+    else await storage.deleteGameReview(record.id);
+  } catch {
+    // Storage is failing; the run is still reported as cancelled.
+  }
+  throw createAbortError();
 }
 
 /**
@@ -238,12 +271,6 @@ export async function runGameReview(
 
   options.onProgress?.({ completedPlies: totalPlies, totalPlies });
   if (options.signal?.aborted) throw createAbortError();
-  if (options.storage) {
-    try {
-      await options.storage.saveGameReview(record);
-    } catch (error) {
-      options.onSaveError?.(error);
-    }
-  }
+  if (options.storage) await saveUnlessCancelled(record, options.storage, options);
   return record;
 }

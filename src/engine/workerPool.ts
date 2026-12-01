@@ -1,9 +1,11 @@
 import { createStockfishEngine } from './StockfishWorkerAdapter';
-import type { EngineAdapter } from './types';
+import { EngineCrashedError, type EngineAdapter } from './types';
 
 /** ADR-0002: a Game Review evaluates plies across a small pool of 2–4 single-threaded engines. */
 export const MIN_POOL_SIZE = 2;
 export const MAX_POOL_SIZE = 4;
+/** How many times one item is retried after its worker crashes before the whole run fails. */
+const MAX_CRASH_RETRIES = 2;
 
 export class EngineUnavailableError extends Error {
   constructor() {
@@ -54,6 +56,10 @@ export type PoolTask<T, R> = (engine: EngineAdapter, item: T, index: number) => 
  * search at a time) and returns results in input order. Engines are created lazily and kept for
  * later `map` calls until `dispose()`, which terminates every worker.
  *
+ * An item whose engine crashes (`EngineCrashedError`) is retried on a fresh engine, keeping the
+ * finished results. When it crashes again, or no replacement can be created, the run continues with
+ * fewer engines as long as another one is still working.
+ *
  * Cancelling through the AbortSignal stops every running search and rejects with an `AbortError`;
  * the caller still owns the pool and should `dispose()` it to release the workers.
  */
@@ -95,13 +101,22 @@ export class EngineWorkerPool {
 
     const workers = this.ensureEngines(Math.min(this.size, items.length));
     const results = new Array<R>(items.length);
-    let next = 0;
+    const queue = Array.from(items.keys());
+    const crashes = new Map<number, number>();
+    let activeWorkers = workers.length;
+    let inFlight = 0;
     let completed = 0;
     let halted = false;
+    // Workers with nothing queued wait here: a crashed search may still re-queue its item.
+    const waiters: Array<() => void> = [];
+    const wakeIdle = () => {
+      for (const resume of waiters.splice(0)) resume();
+    };
 
     const halt = () => {
       if (halted) return;
       halted = true;
+      wakeIdle();
       for (const engine of workers) engine.stop();
     };
 
@@ -118,19 +133,51 @@ export class EngineWorkerPool {
     // The abort promise may never be awaited when the run finishes first.
     aborted.catch(() => {});
 
-    const runWorker = async (engine: EngineAdapter) => {
-      while (!halted && next < items.length) {
-        const index = next++;
-        results[index] = await task(engine, items[index] as T, index);
-        if (halted) return;
+    const runWorker = async (slot: number) => {
+      while (!halted) {
+        const index = queue.shift();
+        if (index === undefined) {
+          if (inFlight === 0) break;
+          await new Promise<void>((resume) => waiters.push(resume));
+          continue;
+        }
+        const engine = workers[slot] as EngineAdapter;
+        inFlight++;
+        try {
+          results[index] = await task(engine, items[index] as T, index);
+        } catch (error) {
+          const crashCount = (crashes.get(index) ?? 0) + 1;
+          const retry = error instanceof EngineCrashedError && crashCount <= MAX_CRASH_RETRIES;
+          if (halted || this.disposed || !retry) throw error;
+          crashes.set(index, crashCount);
+          queue.unshift(index);
+          this.discardEngine(engine);
+          // A repeat crash suggests the device cannot sustain this many workers.
+          const shrink = crashCount > 1 && activeWorkers > 1;
+          const replacement = shrink ? null : this.tryCreateEngine();
+          if (replacement) {
+            workers[slot] = replacement;
+            inFlight--;
+            continue;
+          }
+          if (activeWorkers === 1) throw error;
+          // Retire this worker and hand the re-queued item to a surviving one.
+          activeWorkers--;
+          inFlight--;
+          wakeIdle();
+          return;
+        }
+        inFlight--;
+        if (halted) break;
         completed++;
         onItemDone?.(completed, items.length);
+        if (queue.length === 0 && inFlight === 0) wakeIdle();
       }
     };
 
     try {
       await Promise.race([
-        Promise.all(workers.map(runWorker)).catch((error: unknown) => {
+        Promise.all(workers.map((_, slot) => runWorker(slot))).catch((error: unknown) => {
           halt();
           throw error;
         }),
@@ -155,12 +202,32 @@ export class EngineWorkerPool {
 
   private ensureEngines(count: number): EngineAdapter[] {
     while (this.engines.length < count) {
-      const engine = this.engineFactory();
-      if (!engine) {
-        throw new EngineUnavailableError();
-      }
-      this.engines.push(engine);
+      this.createEngine();
     }
     return this.engines.slice(0, count);
+  }
+
+  private createEngine(): EngineAdapter {
+    const engine = this.engineFactory();
+    if (!engine) {
+      throw new EngineUnavailableError();
+    }
+    this.engines.push(engine);
+    return engine;
+  }
+
+  /** A replacement engine, or null when one cannot be created right now. */
+  private tryCreateEngine(): EngineAdapter | null {
+    try {
+      return this.createEngine();
+    } catch {
+      return null;
+    }
+  }
+
+  private discardEngine(engine: EngineAdapter): void {
+    const index = this.engines.indexOf(engine);
+    if (index >= 0) this.engines.splice(index, 1);
+    engine.dispose();
   }
 }

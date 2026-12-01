@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { CgPiece } from '../../components/board/MiniBoard';
 import type { Side } from '../../domain';
 import type { AnalysisPlayerInfo, CapturedPieceType, SideMaterialSummary } from './playerBarLogic';
 
@@ -21,44 +22,12 @@ const PIECE_NAMES: Record<CapturedPieceType, string> = {
 
 const PIECE_ORDER = Object.keys(PIECE_GLYPHS) as CapturedPieceType[];
 
-/** King artwork (Cburnett, as used on the board) shown for a player without a name. */
-function KingSilhouette({ side, label }: { side: Side; label: string }) {
-  const body = side === 'white' ? '#fff' : '#000';
-  const detail = side === 'white' ? '#000' : '#ececec';
-
+/** The active Piece Set's King, on a neutral chip, shown for a player without a name. */
+function AnonymousKing({ side, label }: { side: Side; label: string }) {
   return (
-    <svg
-      className="player-bar-king"
-      viewBox="0 0 45 45"
-      width="100%"
-      height="100%"
-      role="img"
-      aria-label={label}
-    >
-      <g fill="none" stroke="#000" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round">
-        <path d="M22.5 11.63V6M20 8h5" strokeLinejoin="miter" />
-        <path
-          d="M22.5 25s4.5-7.5 3-10.5c0 0-1-2.5-3-2.5s-3 2.5-3 2.5c-1.5 3 3 10.5 3 10.5"
-          fill={body}
-          strokeLinecap="butt"
-          strokeLinejoin="miter"
-        />
-        <path
-          d="M11.5 37c5.5 3.5 15.5 3.5 21 0v-7s9-4.5 6-10.5c-4-6.5-13.5-3.5-16 4V27v-3.5c-3.5-7.5-13-10.5-16-4-3 6 5 10 5 10V37z"
-          fill={body}
-        />
-        {side === 'black' && (
-          <path
-            d="M32 29.5s8.5-4 6.03-9.65C34.15 14 25 18 22.5 24.5v2.1-2.1C20 18 9.906 14 6.997 19.85c-2.497 5.65 4.853 9 4.853 9"
-            stroke={detail}
-          />
-        )}
-        <path
-          d="M11.5 30c5.5-3 15.5-3 21 0m-21 3.5c5.5-3 15.5-3 21 0m-21 3.5c5.5-3 15.5-3 21 0"
-          stroke={detail}
-        />
-      </g>
-    </svg>
+    <span className="player-bar-king" data-king={side} role="img" aria-label={label}>
+      <CgPiece hostClassName="cg-wrap player-bar-king-art" className={`king ${side}`} />
+    </span>
   );
 }
 
@@ -95,7 +64,7 @@ export function PlayerBar({ player, material, position }: PlayerBarProps) {
             onError={() => setFailedUrl(player.avatarUrl ?? null)}
           />
         ) : player.isAnonymous ? (
-          <KingSilhouette side={player.side} label={`${player.name} king`} />
+          <AnonymousKing side={player.side} label={`${player.name} king`} />
         ) : (
           <span
             className="player-bar-monogram"

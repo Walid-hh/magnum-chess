@@ -73,7 +73,7 @@ export function createAnalysisState(
   return { tree, currentId: tree.rootId };
 }
 
-/** Apply a move (SAN string or from/to) to a FEN with chess.js. Returns null when illegal. */
+/** Apply a move (SAN string or from/to) to a FEN with chess.js. Returns null when illegal or null. */
 export function resolveMove(fen: string, input: MoveInput): { move: TreeMove; fen: string } | null {
   try {
     const chess = new Chess(fen);
@@ -85,6 +85,10 @@ export function resolveMove(fen: string, input: MoveInput): { move: TreeMove; fe
             to: input.to as Square,
             ...(input.promotion ? { promotion: input.promotion } : {}),
           });
+    // chess.js accepts the PGN null move `--` and reports it as a piece staying on its square.
+    if (played.from === played.to) {
+      return null;
+    }
     const promotion = played.promotion as PromotionPiece | undefined;
     return {
       move: {

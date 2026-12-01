@@ -13,9 +13,9 @@ import {
   requestRetryHint,
   revealRetryBest,
   summarizeRetryDrill,
+  type RetryDrillMode,
   type RetryDrillSide,
   type RetryDrillState,
-  type RetryDrillSummary,
 } from '../../review';
 
 export interface RetryDrillController {
@@ -24,8 +24,15 @@ export interface RetryDrillController {
   /** Position after the attempt being judged by Stockfish, if any. */
   pendingFen: string | null;
   error: string | null;
-  /** Start a Retry Drill; returns false when the side has no moments to retry. */
+  /** Positions the side has in the Game Review, including any this drill leaves out as solved. */
+  totalPositions: number;
+  /**
+   * Start a Retry Drill on the unsolved positions, or on every position when all are solved.
+   * Returns false when the side has no positions to retry.
+   */
   start: (review: GameReviewRecord, side: RetryDrillSide) => boolean;
+  /** Restart the current Retry Drill with every position, solved ones included. */
+  replayAll: () => void;
   attempt: (uci: string, fenAfter: string) => void;
   hint: () => void;
   reveal: () => void;
@@ -36,24 +43,38 @@ export interface RetryDrillController {
 }
 
 /**
- * Drive a Retry Drill: one dedicated engine per drill (disposed on exit/unmount), one attempt
- * judged at a time, and `onComplete` called once when the last moment is passed.
+ * Drive a Retry Drill: one dedicated engine per drill (disposed on exit, completion or unmount),
+ * one attempt judged at a time. `onSolved` is called as soon as each position is solved, so
+ * leaving a drill early keeps its progress. Each solved ply is reported once per drill.
  */
 export function useRetryDrill(
   engineFactory: () => EngineAdapter | null,
-  onComplete: (review: GameReviewRecord, summary: RetryDrillSummary) => void,
+  onSolved: (review: GameReviewRecord, solvedPlies: number[]) => void,
 ): RetryDrillController {
   const [state, setState] = useState<RetryDrillState | null>(null);
   const [side, setSide] = useState<RetryDrillSide | null>(null);
   const [pendingFen, setPendingFen] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [totalPositions, setTotalPositions] = useState(0);
   const engineRef = useRef<EngineAdapter | null>(null);
   const reviewRef = useRef<GameReviewRecord | null>(null);
   const tokenRef = useRef(0);
-  const onCompleteRef = useRef(onComplete);
+  /** Solved plies of the running drill already passed to `onSolved`. */
+  const reportedPliesRef = useRef(new Set<number>());
+  const onSolvedRef = useRef(onSolved);
   useEffect(() => {
-    onCompleteRef.current = onComplete;
-  }, [onComplete]);
+    onSolvedRef.current = onSolved;
+  }, [onSolved]);
+
+  useEffect(() => {
+    const review = reviewRef.current;
+    if (!state || !review) return;
+    const reported = reportedPliesRef.current;
+    const fresh = summarizeRetryDrill(state).solvedPlies.filter((ply) => !reported.has(ply));
+    if (fresh.length === 0) return;
+    for (const ply of fresh) reported.add(ply);
+    onSolvedRef.current(review, fresh);
+  }, [state]);
 
   const disposeEngine = useCallback(() => {
     engineRef.current?.dispose();
@@ -72,10 +93,13 @@ export function useRetryDrill(
     setError(null);
   }, [disposeEngine]);
 
-  const start = useCallback(
-    (review: GameReviewRecord, drillSide: RetryDrillSide) => {
-      const moments = extractRetryDrillMoments(review, drillSide);
-      if (moments.length === 0) return false;
+  const begin = useCallback(
+    (review: GameReviewRecord, drillSide: RetryDrillSide, mode: RetryDrillMode) => {
+      const all = extractRetryDrillMoments(review, drillSide, 'all');
+      if (all.length === 0) return false;
+      const remaining =
+        mode === 'remaining' ? extractRetryDrillMoments(review, drillSide, 'remaining') : [];
+      const moments = remaining.length > 0 ? remaining : all;
       tokenRef.current++;
       disposeEngine();
       try {
@@ -84,6 +108,8 @@ export function useRetryDrill(
         engineRef.current = null;
       }
       reviewRef.current = review;
+      reportedPliesRef.current = new Set();
+      setTotalPositions(all.length);
       setState(createRetryDrill(moments));
       setSide(drillSide);
       setPendingFen(null);
@@ -92,6 +118,15 @@ export function useRetryDrill(
     },
     [engineFactory, disposeEngine],
   );
+
+  const start = useCallback(
+    (review: GameReviewRecord, drillSide: RetryDrillSide) => begin(review, drillSide, 'remaining'),
+    [begin],
+  );
+
+  const replayAll = useCallback(() => {
+    if (reviewRef.current && side) begin(reviewRef.current, side, 'all');
+  }, [begin, side]);
 
   const attempt = useCallback(
     (uci: string, fenAfter: string) => {
@@ -121,10 +156,7 @@ export function useRetryDrill(
     if (!state || pendingFen) return;
     const advanced = nextRetryMoment(state);
     setState(advanced);
-    if (isRetryDrillComplete(advanced) && reviewRef.current) {
-      disposeEngine();
-      onCompleteRef.current(reviewRef.current, summarizeRetryDrill(advanced));
-    }
+    if (isRetryDrillComplete(advanced)) disposeEngine();
   }, [state, pendingFen, disposeEngine]);
 
   const hint = useCallback(() => setState((prev) => (prev ? requestRetryHint(prev) : prev)), []);
@@ -137,5 +169,19 @@ export function useRetryDrill(
     [],
   );
 
-  return { state, side, pendingFen, error, start, attempt, hint, reveal, next, retry, exit };
+  return {
+    state,
+    side,
+    pendingFen,
+    error,
+    totalPositions,
+    start,
+    replayAll,
+    attempt,
+    hint,
+    reveal,
+    next,
+    retry,
+    exit,
+  };
 }

@@ -372,7 +372,7 @@ function mistakeSummary(review: RecentGameReviewSummary): string {
     review.misses && plural(review.misses, 'Miss', 'Misses'),
     review.inaccuracies && plural(review.inaccuracies, 'Inaccuracy', 'Inaccuracies'),
   ].filter(Boolean);
-  return parts.length > 0 ? parts.join(' · ') : 'No Inaccuracies, Mistakes or Blunders';
+  return parts.length > 0 ? parts.join(' · ') : 'No Inaccuracies, Mistakes, Misses or Blunders';
 }
 
 function RecentReviewsCard({

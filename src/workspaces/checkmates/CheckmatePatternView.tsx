@@ -83,6 +83,7 @@ export function PatternBookmarkButton({
       type="button"
       className={`icon-btn ${bookmarked ? 'text-[var(--accent-text)]' : ''}`}
       aria-label={label}
+      aria-pressed={bookmarked}
       title={label}
       onClick={onToggle}
     >
@@ -257,7 +258,7 @@ export function CheckmatePatternView({
           </button>
           <button type="button" className="secondary-btn" onClick={() => handoffTo('bots')}>
             <Swords size={15} aria-hidden="true" />
-            <span>Practice vs Bot</span>
+            <span>Spar vs. Bot</span>
           </button>
         </div>
         <p className="study-bar-progress">

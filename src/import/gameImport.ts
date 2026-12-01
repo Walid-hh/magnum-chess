@@ -15,7 +15,7 @@ import {
 export const DEFAULT_IMPORT_LIMIT = 20;
 /** Chess.com serves one archive per month; look back at most this many months. */
 export const CHESSCOM_MAX_ARCHIVES = 3;
-/** Default time limit for a whole import (all requests together). */
+/** Default time limit for each request of an import. */
 export const DEFAULT_IMPORT_TIMEOUT_MS = 15_000;
 
 const USERNAME_PATTERN = /^[A-Za-z0-9][A-Za-z0-9_-]{1,29}$/;
@@ -69,6 +69,30 @@ interface Context {
   signal: AbortSignal;
   /** True once the caller (not the timeout) cancelled. */
   cancelled: () => boolean;
+}
+
+/** What every request of one import shares; each request adds its own `signal`. */
+interface ImportContext extends Omit<Context, 'signal'> {
+  callerSignal?: AbortSignal;
+  timeoutMs: number;
+}
+
+/** Run one request, including reading its body, within its own time limit. */
+async function withTimeout<T>(
+  { callerSignal, timeoutMs, ...shared }: ImportContext,
+  run: (ctx: Context) => Promise<T>,
+): Promise<T> {
+  if (callerSignal?.aborted) throw abortError();
+  const controller = new AbortController();
+  const onCallerAbort = () => controller.abort();
+  callerSignal?.addEventListener('abort', onCallerAbort);
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    return await run({ ...shared, signal: controller.signal });
+  } finally {
+    clearTimeout(timer);
+    callerSignal?.removeEventListener('abort', onCallerAbort);
+  }
 }
 
 /** Map a failed or aborted request to the right error: AbortError on cancel, else `fallback`. */
@@ -202,16 +226,21 @@ function normalizeRows<T>(rows: unknown, normalize: (row: T) => ImportedGame | n
   return games;
 }
 
-async function fetchChesscom(ctx: Context, limit: number): Promise<ImportedGame[]> {
-  const user = encodeURIComponent(ctx.username.toLowerCase());
-  const index = await request(ctx, `https://api.chess.com/pub/player/${user}/games/archives`);
-  const body = await readJson<{ archives?: unknown } | null>(ctx, index);
+function getJson<T>(context: ImportContext, url: string): Promise<T> {
+  return withTimeout(context, async (ctx) => readJson<T>(ctx, await request(ctx, url)));
+}
+
+async function fetchChesscom(context: ImportContext, limit: number): Promise<ImportedGame[]> {
+  const user = encodeURIComponent(context.username.toLowerCase());
+  const body = await getJson<{ archives?: unknown } | null>(
+    context,
+    `https://api.chess.com/pub/player/${user}/games/archives`,
+  );
   const archives = Array.isArray(body?.archives) ? body.archives : [];
   const recent = archives.filter(isChesscomArchiveUrl).slice(-CHESSCOM_MAX_ARCHIVES).reverse();
   const games: ImportedGame[] = [];
   for (const archiveUrl of recent) {
-    const archive = await request(ctx, archiveUrl);
-    const raw = await readJson<{ games?: unknown } | null>(ctx, archive);
+    const raw = await getJson<{ games?: unknown } | null>(context, archiveUrl);
     const normalized = normalizeRows(raw?.games, normalizeChesscomGame).sort((a, b) =>
       b.playedAt.localeCompare(a.playedAt),
     );
@@ -244,6 +273,8 @@ interface LichessGame {
 
 const LICHESS_DRAWS = new Set(['draw', 'stalemate']);
 const LICHESS_VARIANTS = new Set(['standard', 'fromPosition']);
+/** Standard-chess speeds, so variant games never use up the export's `max`. */
+const LICHESS_PERF_TYPES = 'ultraBullet,bullet,blitz,rapid,classical,correspondence';
 
 function lichessPlayer(player: LichessPlayer | undefined, fallback: string): ImportedPlayer {
   const username =
@@ -301,16 +332,17 @@ export function parseLichessNdjson(text: string): ImportedGame[] {
   return normalizeRows(rows, normalizeLichessGame);
 }
 
-async function fetchLichess(ctx: Context, limit: number): Promise<ImportedGame[]> {
-  const user = encodeURIComponent(ctx.username);
-  const url = `https://lichess.org/api/games/user/${user}?max=${limit}&pgnInJson=true&clocks=false&evals=false`;
-  const response = await request(ctx, url, { headers: { Accept: 'application/x-ndjson' } });
-  let text: string;
-  try {
-    text = await response.text();
-  } catch {
-    throw failure(ctx, 'network');
-  }
+async function fetchLichess(context: ImportContext, limit: number): Promise<ImportedGame[]> {
+  const user = encodeURIComponent(context.username);
+  const url = `https://lichess.org/api/games/user/${user}?max=${limit}&pgnInJson=true&clocks=false&evals=false&perfType=${LICHESS_PERF_TYPES}`;
+  const text = await withTimeout(context, async (ctx) => {
+    const response = await request(ctx, url, { headers: { Accept: 'application/x-ndjson' } });
+    try {
+      return await response.text();
+    } catch {
+      throw failure(ctx, 'network');
+    }
+  });
   return parseLichessNdjson(text).slice(0, limit);
 }
 
@@ -337,28 +369,22 @@ export function createGameImportAdapter(options: GameImportAdapterOptions = {}):
       }
       const { signal: callerSignal, timeoutMs = DEFAULT_IMPORT_TIMEOUT_MS } = requestOptions;
       if (callerSignal?.aborted) throw abortError();
-      const controller = new AbortController();
-      const onCallerAbort = () => controller.abort();
-      callerSignal?.addEventListener('abort', onCallerAbort);
-      const timer = setTimeout(() => controller.abort(), timeoutMs);
-      const ctx: Context = {
+      const context: ImportContext = {
         fetch: fetchImpl,
         platform,
         username,
-        signal: controller.signal,
+        callerSignal,
+        timeoutMs,
         cancelled: () => callerSignal?.aborted === true,
       };
-      try {
-        const max = Math.max(1, Math.floor(limit));
-        const games =
-          platform === 'chesscom' ? await fetchChesscom(ctx, max) : await fetchLichess(ctx, max);
-        if (ctx.cancelled()) throw abortError();
-        if (games.length === 0) throw importError('empty', platform, username);
-        return games;
-      } finally {
-        clearTimeout(timer);
-        callerSignal?.removeEventListener('abort', onCallerAbort);
-      }
+      const max = Math.max(1, Math.floor(limit));
+      const games =
+        platform === 'chesscom'
+          ? await fetchChesscom(context, max)
+          : await fetchLichess(context, max);
+      if (context.cancelled()) throw abortError();
+      if (games.length === 0) throw importError('empty', platform, username);
+      return games;
     },
 
     async fetchPlayerAvatar(platform, rawUsername, requestOptions: FetchRecentGamesOptions = {}) {

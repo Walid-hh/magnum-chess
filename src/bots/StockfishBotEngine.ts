@@ -49,8 +49,10 @@ function moverScore(line: EngineLine, mover: 'w' | 'b'): number {
 }
 
 /**
- * Pick the Bot's move from MultiPV lines. Usually a line within `noiseCp` of the best; with
- * `blunderChance` any candidate line. Lines whose first move is illegal for `fen` are ignored.
+ * Pick the Bot's move from MultiPV lines, counting each first move once at its deepest line. Usually
+ * a move within `noiseCp` of the best at the greatest depth; with `blunderChance` any move at that
+ * depth, or any candidate when the best is the only move searched that deep. A stale shallower score
+ * never outranks the best. Lines whose first move is illegal for `fen` are ignored.
  */
 export function pickBotMove(
   fen: string,
@@ -61,15 +63,26 @@ export function pickBotMove(
   const mover = sideToMoveFromFen(fen);
   const playable = lines
     .filter((line) => line.pv[0] && isLegalUci(fen, line.pv[0]))
-    .map((line) => ({ uci: line.pv[0] as string, score: moverScore(line, mover) }))
-    .sort((a, b) => b.score - a.score);
+    .map((line) => ({
+      uci: line.pv[0] as string,
+      depth: line.depth,
+      score: moverScore(line, mover),
+    }))
+    .sort((a, b) => b.depth - a.depth || b.score - a.score);
   const best = playable[0];
   if (!best) return null;
+  // Sorted deepest and best first, so the first entry per move is the one to keep.
+  const candidates = playable.filter(
+    (line, index) => playable.findIndex((other) => other.uci === line.uci) === index,
+  );
+  const deepest = candidates.filter((line) => line.depth === best.depth);
 
-  const pool =
-    random() < settings.blunderChance
-      ? playable
-      : playable.filter((line) => best.score - line.score <= settings.noiseCp);
+  let pool: typeof candidates;
+  if (random() < settings.blunderChance) {
+    pool = deepest.length > 1 ? deepest : candidates;
+  } else {
+    pool = deepest.filter((line) => best.score - line.score <= settings.noiseCp);
+  }
   const index = Math.min(pool.length - 1, Math.floor(random() * pool.length));
   return pool[index]?.uci ?? best.uci;
 }

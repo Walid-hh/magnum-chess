@@ -7,8 +7,8 @@ import {
   type ChessSoundKind,
 } from './sound';
 
-class FakeAudioContext {
-  state: AudioContextState = 'running';
+class FakeAudioContext extends EventTarget {
+  state: AudioContextState | 'interrupted' = 'running';
   currentTime = 0;
   sampleRate = 44_100;
   destination = {};
@@ -45,6 +45,9 @@ class FakeAudioContext {
 
 describe('chess sound playback', () => {
   let ctx: FakeAudioContext;
+  const constructAudioContext = vi.fn(function () {
+    return ctx;
+  });
 
   function suspendUntilResumed() {
     ctx.state = 'suspended';
@@ -74,9 +77,8 @@ describe('chess sound playback', () => {
 
   beforeEach(() => {
     ctx = new FakeAudioContext();
-    vi.stubGlobal('AudioContext', function () {
-      return ctx;
-    });
+    constructAudioContext.mockClear();
+    vi.stubGlobal('AudioContext', constructAudioContext);
     vi.stubGlobal('webkitAudioContext', undefined);
     vi.spyOn(HTMLMediaElement.prototype, 'play').mockResolvedValue(undefined);
     resetChessAudioForTests();
@@ -188,6 +190,54 @@ describe('chess sound playback', () => {
 
       playChessSound('capture', true);
       expect(ctx.startedBuffers).toHaveLength(1);
+    },
+  );
+
+  it('leaves AudioContext unconstructed on gestures while muted', () => {
+    playChessSound('move', false);
+
+    window.dispatchEvent(new MouseEvent('click'));
+    window.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight' }));
+
+    expect(constructAudioContext).not.toHaveBeenCalled();
+  });
+
+  it('leaves an existing suspended AudioContext paused on gestures after muting', () => {
+    vi.stubGlobal('navigator', { userActivation: { hasBeenActive: false } });
+    ctx.state = 'suspended';
+    playChessSound('move', true);
+    expect(ctx.resume).not.toHaveBeenCalled();
+
+    cancelPendingChessSounds();
+    window.dispatchEvent(new MouseEvent('click'));
+    window.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight' }));
+
+    expect(ctx.resume).not.toHaveBeenCalled();
+  });
+
+  it.each(['interrupted', 'suspended'] as const)(
+    'resumes AudioContext on the next gesture after entering %s',
+    async (state) => {
+      playChessSound('move', true);
+      // Complete the initial gesture unlock before simulating a device interruption.
+      window.dispatchEvent(new MouseEvent('click'));
+      expect(ctx.startedBuffers).toHaveLength(1);
+
+      ctx.resume.mockImplementation(async () => {
+        ctx.state = 'running';
+      });
+      ctx.state = state;
+      ctx.dispatchEvent(new Event('statechange'));
+      expect(ctx.resume).not.toHaveBeenCalled();
+
+      window.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight' }));
+      expect(ctx.resume).toHaveBeenCalledOnce();
+      await Promise.resolve();
+      playChessSound('capture', true);
+
+      expect(ctx.startedBuffers).toHaveLength(2);
+      expect(constructAudioContext).toHaveBeenCalledOnce();
+      expect(HTMLMediaElement.prototype.play).not.toHaveBeenCalled();
     },
   );
 

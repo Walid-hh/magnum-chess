@@ -1,3 +1,4 @@
+import { setImmediate } from 'node:timers/promises';
 import { openDB } from 'idb';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { CheckmateProgress, GameReviewRecord, OpeningProgress, PuzzleStats } from '../domain';
@@ -564,9 +565,106 @@ describe('Checkmate Pattern storage', () => {
 });
 
 describe('createBrowserStorage IndexedDB failures', () => {
-  it('falls back to in-memory storage when IndexedDB refuses to open', async () => {
+  it('reads existing IndexedDB reviews after a transient open failure', async () => {
+    const dbName = `magnum-retry-${crypto.randomUUID()}`;
+    await createBrowserStorage({ dbName }).saveGameReview(sampleReview());
+    const transientOpen = vi.spyOn(indexedDB, 'open').mockImplementationOnce(() => {
+      throw new DOMException('Temporary IndexedDB open failure', 'UnknownError');
+    });
+    try {
+      const storage = createBrowserStorage({ dbName });
+      expect((await storage.listGameReviews()).map((review) => review.id)).toEqual(['review-1']);
+    } finally {
+      transientOpen.mockRestore();
+    }
+  });
+
+  it('normalizes null accuracies and move entries when reading a saved Game Review', async () => {
+    const dbName = `magnum-corrupt-review-${crypto.randomUUID()}`;
+    const storage = createBrowserStorage({ dbName });
+    await storage.listGameReviews();
+    const db = await openDB(dbName);
+    const review = sampleReview();
+    try {
+      await db.put('gameReviews', {
+        ...review,
+        whiteAccuracy: null,
+        blackAccuracy: null,
+        opening: { name: 'bad' },
+        moves: [
+          null,
+          { ...review.moves[0], evalCp: 'bad' },
+          { ...review.moves[0], mateIn: 1.5 },
+          ...review.moves,
+          { ...review.moves[0], ply: 2, bestMoveUci: {} },
+        ],
+      });
+    } finally {
+      db.close();
+    }
+
+    expect(await storage.listGameReviews()).toStrictEqual([
+      { ...review, moves: [...review.moves, { ...review.moves[0], ply: 2 }] },
+    ]);
+  });
+
+  it('keeps Retry Drill solves from overlapping saves on two connections', async () => {
+    const dbName = `magnum-two-tabs-${crypto.randomUUID()}`;
+    const storageA = createBrowserStorage({ dbName });
+    const storageB = createBrowserStorage({ dbName });
+    await storageA.saveGameReview(sampleReview());
+    // Open the second connection up front so the two saves really overlap.
+    await storageB.listGameReviews();
+
+    await Promise.all([
+      storageA.saveGameReview(sampleReview({ retryCompletedPlies: [2] }), {
+        mergeRetryCompletedPlies: true,
+      }),
+      storageB.saveGameReview(sampleReview({ retryCompletedPlies: [4] }), {
+        mergeRetryCompletedPlies: true,
+      }),
+    ]);
+
+    expect((await storageA.getGameReview('review-1'))?.retryCompletedPlies).toEqual([2, 4]);
+  });
+
+  it('rejects a Puzzle attempt quota error without leaking the failed transaction promise', async () => {
+    const storage = createBrowserStorage({ dbName: `magnum-quota-${crypto.randomUUID()}` });
+    await storage.getPuzzleStats();
+    let observeAbort!: () => void;
+    const aborted = new Promise<void>((resolve) => {
+      observeAbort = resolve;
+    });
+    const quotaFailure = vi.spyOn(IDBObjectStore.prototype, 'put').mockImplementationOnce(function (
+      this: IDBObjectStore,
+    ) {
+      this.transaction.addEventListener('abort', observeAbort, { once: true });
+      this.transaction.abort();
+      throw new DOMException('Puzzle stats quota exceeded', 'QuotaExceededError');
+    });
+    const onUnhandled = vi.fn();
+    process.on('unhandledRejection', onUnhandled);
+    try {
+      await expect(
+        storage.recordPuzzleAttempt({
+          puzzleId: 'p-1',
+          result: 'clean',
+          timestamp: '2026-01-04T10:00:00.000Z',
+        }),
+      ).rejects.toMatchObject({ name: 'QuotaExceededError' });
+      await aborted;
+      // Node reports unhandled rejections after the abort event's microtasks.
+      await setImmediate();
+      expect(onUnhandled).not.toHaveBeenCalled();
+    } finally {
+      process.off('unhandledRejection', onUnhandled);
+      quotaFailure.mockRestore();
+    }
+  });
+
+  it('reports memory mode when IndexedDB permanently refuses to open', async () => {
     const dbName = `magnum-newer-${crypto.randomUUID()}`;
-    // A database already at a newer version makes openDB(version 1) reject with VersionError.
+    // A database already at a newer version makes opening an older version reject with VersionError.
     await new Promise<void>((resolve, reject) => {
       const request = indexedDB.open(dbName, 99);
       request.onsuccess = () => {
@@ -579,6 +677,8 @@ describe('createBrowserStorage IndexedDB failures', () => {
 
     await storage.saveGameReview(sampleReview());
     expect((await storage.listGameReviews()).map((r) => r.id)).toEqual(['review-1']);
+    const modeAwareStorage: StorageRepository & { getStorageMode?: () => string } = storage;
+    expect(modeAwareStorage.getStorageMode?.()).toBe('memory');
   });
 
   it('rejects an aborted mastery write while preserving committed Opening Course progress', async () => {

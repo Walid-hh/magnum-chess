@@ -2,7 +2,13 @@ import { act, fireEvent, render, screen, waitFor, within } from '@testing-librar
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { App } from './App';
-import { createMemoryStorage, setStorageRepository, type StorageRepository } from './storage';
+import {
+  createMemoryStorage,
+  setStorageRepository,
+  type StorageMode,
+  type StorageModeListener,
+  type StorageRepository,
+} from './storage';
 import { resetAppStoreForTests } from './store/useAppStore';
 
 function setViewport(width: number) {
@@ -53,12 +59,70 @@ describe('App shell, navigation, and theme persistence', () => {
     vi.unstubAllGlobals();
   });
 
+  it('shows Offline ready only after a Service Worker controls the page', async () => {
+    const serviceWorker = Object.assign(new EventTarget(), {
+      controller: null as { state: 'activated' } | null,
+    });
+    const original = Object.getOwnPropertyDescriptor(navigator, 'serviceWorker');
+    Object.defineProperty(navigator, 'serviceWorker', { configurable: true, value: serviceWorker });
+
+    try {
+      await act(async () => {
+        render(<App />);
+      });
+      const rail = within(screen.getByRole('complementary'));
+      expect(rail.queryByText('Offline ready')).not.toBeInTheDocument();
+
+      act(() => {
+        serviceWorker.controller = { state: 'activated' };
+        serviceWorker.dispatchEvent(new Event('controllerchange'));
+      });
+
+      expect(await rail.findByText('Offline ready')).toBeVisible();
+    } finally {
+      if (original) Object.defineProperty(navigator, 'serviceWorker', original);
+      else Reflect.deleteProperty(navigator, 'serviceWorker');
+    }
+  });
+
+  it('warns when IndexedDB falls back to session memory and keeps workspaces usable', async () => {
+    const user = userEvent.setup();
+    const listeners = new Set<StorageModeListener>();
+    let mode: StorageMode = 'indexeddb';
+    setStorageRepository({
+      ...storage,
+      getStorageMode: () => mode,
+      subscribeStorageMode(listener) {
+        listeners.add(listener);
+        return () => {
+          listeners.delete(listener);
+        };
+      },
+    });
+    await act(async () => {
+      render(<App />);
+    });
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+
+    act(() => {
+      mode = 'memory';
+      for (const listener of listeners) listener(mode, 'IndexedDB could not be opened');
+    });
+
+    expect(screen.getByRole('alert')).toHaveTextContent(/temporary|memory/i);
+    const nav = within(screen.getByRole('navigation', { name: 'Workspaces' }));
+    await user.click(nav.getByRole('button', { name: 'Openings' }));
+    expect(await screen.findByRole('heading', { level: 1, name: 'Opening Catalog' })).toBeVisible();
+  });
+
   it('boots on Training Hub in dark mode and switches cleanly across existing workspaces', async () => {
     const user = userEvent.setup();
     render(<App />);
 
     expect(document.documentElement.dataset.theme).toBe('dark');
-    expect(screen.getByRole('heading', { level: 1, name: 'Training Hub' })).toBeInTheDocument();
+    expect(
+      await screen.findByRole('heading', { level: 1, name: 'Training Hub' }),
+    ).toBeInTheDocument();
 
     const nav = within(screen.getByRole('navigation', { name: 'Workspaces' }));
     const workspaces = [
@@ -73,7 +137,9 @@ describe('App shell, navigation, and theme persistence', () => {
       const button = nav.getByRole('button', { name: item.navLabel });
       await user.click(button);
       expect(button).toHaveAttribute('aria-current', 'page');
-      expect(screen.getByRole('heading', { level: 1, name: item.heading })).toBeInTheDocument();
+      expect(
+        await screen.findByRole('heading', { level: 1, name: item.heading }),
+      ).toBeInTheDocument();
     }
   });
 
@@ -93,13 +159,13 @@ describe('App shell, navigation, and theme persistence', () => {
     expect(checkmates).toHaveAttribute('aria-current', 'page');
     expect(window.location.hash).toBe('#/checkmates');
     expect(
-      screen.getByRole('heading', { level: 1, name: /checkmate (patterns|catalog)/i }),
+      await screen.findByRole('heading', { level: 1, name: /checkmate (patterns|catalog)/i }),
     ).toBeVisible();
   });
 
   it('switches to Checkmate Patterns on a #/checkmates hash change', async () => {
     render(<App />);
-    expect(screen.getByRole('heading', { level: 1, name: 'Training Hub' })).toBeVisible();
+    expect(await screen.findByRole('heading', { level: 1, name: 'Training Hub' })).toBeVisible();
 
     window.history.replaceState(null, '', '#/checkmates');
     fireEvent(window, new HashChangeEvent('hashchange'));
@@ -119,6 +185,43 @@ describe('App shell, navigation, and theme persistence', () => {
     await waitFor(async () => {
       expect((await storage.getPreferences()).theme).toBe('light');
     });
+  });
+
+  it('opens Appearance at body level outside the mobile shell stacking contexts', async () => {
+    setViewport(390);
+    const user = userEvent.setup();
+    render(<App />);
+
+    await user.click(screen.getByRole('button', { name: 'Appearance' }));
+
+    const dialog = screen.getByRole('dialog', { name: 'Appearance' });
+    expect(dialog.parentElement === document.body, 'Appearance is a direct child of body').toBe(
+      true,
+    );
+  });
+
+  it('filters the Opening Catalog to Intermediate courses with segmented Skill Level buttons', async () => {
+    const user = userEvent.setup();
+    render(<App />);
+
+    const nav = within(screen.getByRole('navigation', { name: 'Workspaces' }));
+    await user.click(nav.getByRole('button', { name: 'Openings' }));
+
+    const filters = within(await screen.findByRole('region', { name: 'Catalog filters' }));
+    const group = within(filters.getByRole('group', { name: 'Filter by Skill Level' }));
+    const all = group.getByRole('button', { name: 'All', pressed: true });
+    const intermediate = group.getByRole('button', { name: 'Intermediate', pressed: false });
+    expect(group.getByRole('button', { name: 'Beginner', pressed: false })).toBeVisible();
+    expect(group.getByRole('button', { name: 'Advanced', pressed: false })).toBeVisible();
+    expect(filters.queryByRole('combobox', { name: 'Skill Level' })).not.toBeInTheDocument();
+
+    await user.click(intermediate);
+
+    expect(intermediate).toHaveAttribute('aria-pressed', 'true');
+    expect(all).toHaveAttribute('aria-pressed', 'false');
+    for (const course of screen.getAllByRole('article')) {
+      expect(within(course).getByText('Intermediate', { exact: true })).toBeVisible();
+    }
   });
 
   it('applies saved Appearance preferences to the document on startup', async () => {
@@ -237,7 +340,7 @@ describe('App shell, navigation, and theme persistence', () => {
     const { trigger } = await openAppearance(user);
 
     // A heading takes no focus, so only the pointer path (not focusin) can close the popover.
-    await user.click(screen.getByRole('heading', { level: 1, name: 'Training Hub' }));
+    await user.click(await screen.findByRole('heading', { level: 1, name: 'Training Hub' }));
 
     expect(screen.queryByRole('dialog', { name: 'Appearance' })).not.toBeInTheDocument();
     expect(trigger).not.toHaveFocus();

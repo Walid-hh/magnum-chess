@@ -45,7 +45,7 @@ export const scandinavianDefense: OpeningCourse = {
       'Black has no e-pawn opposite White’s d4: typically c6/e6 against d4, giving Black a compact, hard-to-attack structure and White a slight space edge.',
     keyIdeas: [
       'The queen on a5 pins the c3 knight once White’s d-pawn moves.',
-      '…Bb4 adds pressure to the pinned c3 knight.',
+      '…Bb4 adds pressure on the c3 knight.',
       'In the 2…Nf6 Modern line, Black recaptures with the knight and fianchettoes.',
       'Watch out for Bd2 + Nd5 tricks against the queen on a5.',
     ],
@@ -111,9 +111,9 @@ export const scandinavianDefense: OpeningCourse = {
           },
         ),
         step('Qe2', 'White prepares long castling.', 'd1e2'),
-        step('Bb4', 'Black increases the pressure on the pinned knight.', 'f8b4 b4c3:r', 'c3:r', {
+        step('Bb4', 'Black puts pressure on the c3 knight.', 'f8b4 b4c3:r', 'c3:r', {
           details:
-            'The c3 knight is pinned by the bishop and the queen together, so White must be careful about Nd5 or moving the d2 bishop.',
+            'From b4 the bishop presses on c3 and prepares to disrupt White’s queenside before O-O-O. It stands in the a5 queen’s way, and the d2 bishop shields the e1 king, so the knight is not pinned to the king.',
         }),
         step('O-O-O', 'White castles long.', 'e1c1'),
         step('Nbd7', 'Black completes development; …O-O and …Nb6 or …Nd5 follow.', 'b8d7'),
@@ -243,13 +243,14 @@ export const scandinavianDefense: OpeningCourse = {
       lineId: 'main-line-qa5',
       ply: 16,
       prompt: 'What is the idea of 8…Bb4?',
-      correctAnswer: 'To pile pressure on the pinned c3 knight',
+      correctAnswer: 'To pressure c3 before White castles long',
       distractors: [
         'To prepare …Bxd2 and win a pawn',
         'To prevent White from castling short',
         'To guard the e4 square',
       ],
-      explanation: 'The c3 knight is pinned and attacked by both bishop and queen.',
+      explanation:
+        'The b4 bishop presses on c3 and prepares to disrupt White’s queenside before O-O-O. It blocks the a5 queen, while Bd2 shields e1.',
     },
     {
       id: 'scandinavian-modern-qd6-1',
@@ -344,12 +345,12 @@ export const scandinavianDefense: OpeningCourse = {
     event: 'Instructive game composed for Magnum-Chess (not a historical game)',
     result: '0-1',
     summary:
-      'A composed game in the 3…Qa5 main line. White castles long and plays the careless Bg5, letting Black exploit the pinned c3 knight. The queen invades on a1 and b2, and a knight fork followed by …exf5 wins White’s queen. Moves after the mistake follow Stockfish’s best play. It is labelled as composed because no historical score could be verified for this course.',
+      'A composed game in the 3…Qa5 main line. White castles long and plays the careless Bg5, letting Black strike at the c3 knight. The queen invades on a1 and b2, and a knight fork followed by …exf5 wins White’s queen. Moves after the mistake follow Stockfish’s best play. It is labelled as composed because no historical score could be verified for this course.',
     moves: modelGameMoves(
       '1.e4 d5 2.exd5 Qxd5 3.Nc3 Qa5 4.d4 Nf6 5.Nf3 Bf5 6.Bc4 e6 7.Bd2 c6 8.Qe2 Bb4 9.O-O-O Nbd7 10.Bg5 Bxc3 11.Bxf6 Nxf6 12.a3 Bb4 13.axb4 Qa1+ 14.Kd2 Qxb2 15.Bb3 O-O 16.Rb1 Qa3 17.Qe5 Qxb4+ 18.Ke2 Ne4 19.Qxf5 Nc3+ 20.Kd3 Nxb1 21.Rxb1 exf5',
       {
         '3...': ['…Qa5: the queen escapes with gain of tempo on the pin.', 'd5a5 a5e1:r'],
-        '8...': ['…Bb4 piles up on the pinned c3 knight.', 'f8b4 b4c3:r', 'c3:r'],
+        '8...': ['…Bb4 puts pressure on the c3 knight.', 'f8b4 b4c3:r', 'c3:r'],
         '10.': ['Bg5? leaves d2 and the queenside undefended.', 'd2g5', 'c3:r'],
         '10...': ['…Bxc3 removes the knight that guarded a2 and b1.', 'b4c3:r'],
         '12...': ['…Bb4! offers the bishop to open the a-file for the queen.', 'c3b4 a5a1:r'],

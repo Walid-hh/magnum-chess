@@ -12,7 +12,7 @@ import {
   type UserPreferences,
   type WorkspaceId,
 } from '../domain';
-import { getStorageRepository, readStoredPreferencesSync } from '../storage';
+import { getStorageRepository, readStoredPreferencesSync, type StorageMode } from '../storage';
 
 export function parseWorkspaceFromHash(hash: string): WorkspaceId {
   const cleaned = hash.replace(/^#\/?/, '').trim();
@@ -36,11 +36,22 @@ export function applyAppearanceToDocument(
   dataset.pieceSet = prefs.pieceSet;
 }
 
+export interface OpeningResumePosition {
+  lineId: string;
+  ply: number;
+}
+
 export interface AppStoreState {
   activeWorkspace: WorkspaceId;
   preferences: UserPreferences;
   hydrated: boolean;
   handoff: CrossModeHandoff | null;
+  /** Session memory of the last studied Line and ply per Opening Course so Resume never resets to 0. */
+  openingCoursePositions: Record<string, OpeningResumePosition>;
+  /** Progress is being kept in temporary session memory and will not survive a reload. */
+  storageDegraded: boolean;
+  /** Keep `storageDegraded` in step with the storage repository; returns an unsubscribe function. */
+  watchStorageMode: () => () => void;
   /** Switch workspace directly, dropping any handoff that was not consumed. */
   setWorkspace: (workspace: WorkspaceId) => void;
   /** Switch workspace and hand it `handoff` (targeted at that workspace) in one update. */
@@ -59,6 +70,7 @@ export interface AppStoreState {
   setShowSquareCoordinates: (show: boolean) => Promise<void>;
   setSoundEnabled: (enabled: boolean) => Promise<void>;
   setDefaultBoardOrientation: (orientation: BoardOrientation) => Promise<void>;
+  setOpeningCoursePosition: (courseId: string, position: OpeningResumePosition) => void;
   setHandoff: (handoff: CrossModeHandoff) => void;
   clearHandoff: () => void;
 }
@@ -93,6 +105,17 @@ export const useAppStore = create<AppStoreState>((set, get) => ({
   preferences: getInitialPreferences(),
   hydrated: false,
   handoff: null,
+  openingCoursePositions: {},
+  storageDegraded: false,
+
+  watchStorageMode() {
+    const storage = getStorageRepository();
+    const apply = (mode: StorageMode | undefined) => set({ storageDegraded: mode === 'memory' });
+    const unsubscribe = storage.subscribeStorageMode?.(apply);
+    // Past changes are not replayed, so read the current mode too.
+    apply(storage.getStorageMode?.());
+    return () => unsubscribe?.();
+  },
 
   setWorkspace(workspace) {
     set({ activeWorkspace: workspace, handoff: null });
@@ -160,6 +183,15 @@ export const useAppStore = create<AppStoreState>((set, get) => ({
     await get().updatePreferences({ defaultBoardOrientation: orientation });
   },
 
+  setOpeningCoursePosition(courseId, position) {
+    set((state) => ({
+      openingCoursePositions: {
+        ...state.openingCoursePositions,
+        [courseId]: position,
+      },
+    }));
+  },
+
   setHandoff(handoff) {
     set({ handoff });
   },
@@ -176,5 +208,7 @@ export function resetAppStoreForTests(): void {
     preferences: { ...DEFAULT_USER_PREFERENCES },
     hydrated: false,
     handoff: null,
+    openingCoursePositions: {},
+    storageDegraded: false,
   });
 }

@@ -1,5 +1,5 @@
 import { Chess } from 'chess.js';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { STARTING_FEN } from '../domain';
 import {
   FakeEngineAdapter,
@@ -9,7 +9,7 @@ import {
   type EngineLine,
   type EngineScore,
 } from '../engine';
-import { createMemoryStorage } from '../storage';
+import { createBrowserStorage, createMemoryStorage } from '../storage';
 import {
   classifyByExpectedPointsLoss,
   classifyMove,
@@ -418,6 +418,39 @@ describe('Game Review', () => {
 
     expect(record.moves.map((m) => m.san)).toEqual(['e4', 'e5']);
     expect(saveErrors).toHaveLength(1);
+  });
+
+  it('leaves the saved Game Reviews untouched when cancelled during persistence', async () => {
+    const storage = createBrowserStorage({ dbName: `magnum-review-abort-${crypto.randomUUID()}` });
+    const { engineFactory } = enginePool({});
+    const controller = new AbortController();
+
+    const put = IDBObjectStore.prototype.put;
+    const pendingWrite = vi.spyOn(IDBObjectStore.prototype, 'put').mockImplementationOnce(function (
+      this: IDBObjectStore,
+      value: unknown,
+    ) {
+      const request = put.call(this, value);
+      // The write request finished, but its transaction has not committed.
+      request.addEventListener('success', () => controller.abort());
+      return request;
+    });
+    try {
+      const [outcome] = await Promise.allSettled([
+        runGameReview('1. e4 e5 *', {
+          engineFactory,
+          storage,
+          signal: controller.signal,
+          id: 'cancelled-review',
+        }),
+      ]);
+
+      expect(controller.signal.aborted).toBe(true);
+      expect((await storage.listGameReviews()).map(({ id }) => id)).toEqual([]);
+      expect(outcome).toMatchObject({ status: 'rejected', reason: { name: 'AbortError' } });
+    } finally {
+      pendingWrite.mockRestore();
+    }
   });
 
   it('cancels without leaking workers or saving a partial review', async () => {
