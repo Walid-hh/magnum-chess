@@ -13,7 +13,7 @@ let waitingWorker: ServiceWorker | null = null;
 let reloadingForUpdate = false;
 let reloadImpl: () => void = () => window.location.reload();
 /** The app shell and the engine binary: without either, the app cannot run offline. */
-const OFFLINE_PROBE_PATHS = ['index.html', 'stockfish/stockfish-18-lite-single.wasm'];
+const OFFLINE_PROBE_PATHS = ['./', 'stockfish/stockfish-18-lite-single.wasm'];
 const listeners = new Set<() => void>();
 
 /** `undefined` in browsers without Service Workers, including insecure (plain HTTP) origins. */

@@ -89,8 +89,21 @@ test('reloads offline from the Service Worker and runs Stockfish in Analysis and
   };
 
   try {
-    // Enforce the build-generated Cloudflare CSP header in Chromium to verify inline FOUC + Stockfish WASM.
+    // Enforce the build-generated Cloudflare CSP header and simulate Cloudflare Pages'
+    // `/index.html` -> `308 /` canonical redirect (which breaks Service Workers that serve a
+    // redirected cached response on navigate).
     await context.route(`${origin}/**`, async (route) => {
+      const requestUrl = new URL(route.request().url());
+      if (requestUrl.pathname === '/index.html') {
+        await route.fulfill({
+          status: 308,
+          headers: {
+            location: '/',
+            'content-security-policy': emittedCsp,
+          },
+        });
+        return;
+      }
       const response = await route.fetch();
       await route.fulfill({
         response,

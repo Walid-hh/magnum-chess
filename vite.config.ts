@@ -268,15 +268,37 @@ const CACHE_PREFIX = 'magnum-chess-';
 const CACHE_NAME = ${JSON.stringify(cacheName)};
 const PRECACHE_URLS = ${JSON.stringify(precacheUrls, null, 2)};
 
+async function stripRedirect(response) {
+  if (!response.redirected) return response;
+  const body = await response.arrayBuffer();
+  return new Response(body, {
+    status: response.status,
+    statusText: response.statusText,
+    headers: response.headers,
+  });
+}
+
 self.addEventListener('install', (event) => {
   event.waitUntil(
     (async () => {
       const cache = await caches.open(CACHE_NAME);
-      // 'reload' skips the HTTP cache, so unhashed files are never precached stale.
-      await cache.addAll(PRECACHE_URLS.map((url) => new Request(url, { cache: 'reload' })));
-      // Claim immediately on first install so the first visit becomes offline-ready right away,
-      // but let upgrades wait while existing tabs still hold references to the prior release's chunks.
-      if (!self.registration.active) {
+      // 'reload' skips the HTTP cache so unhashed files are never precached stale, and
+      // stripRedirect guarantees cached responses never carry redirected=true (which Chromium
+      // rejects on navigate requests when a host like Cloudflare Pages redirects /index.html -> /).
+      await Promise.all(
+        PRECACHE_URLS.map(async (url) => {
+          const request = new Request(url, { cache: 'reload' });
+          const response = await fetch(request);
+          if (!response.ok) {
+            throw new Error(\`Precache failed for \${url}: HTTP \${response.status}\`);
+          }
+          await cache.put(request, await stripRedirect(response));
+        }),
+      );
+      // Claim immediately on first install (or when no controlled app window is open),
+      // while letting normal upgrades wait so open tabs keep matching their loaded lazy chunks.
+      const windowClients = await self.clients.matchAll({ type: 'window' });
+      if (!self.registration.active || windowClients.length === 0) {
         await self.skipWaiting();
       }
     })(),
@@ -306,13 +328,13 @@ self.addEventListener('fetch', (event) => {
   if (request.method !== 'GET' || new URL(request.url).origin !== self.location.origin) return;
 
   if (request.mode === 'navigate') {
-    // Cache-first, so this worker's HTML always matches the lazy chunks it precached, even while a
-    // newer release is deployed and waiting to take over.
+    // Cache-first on canonical './', so this worker's HTML always matches the lazy chunks it
+    // precached without serving a host-redirected '/index.html' response.
     event.respondWith(
       (async () => {
         const cache = await caches.open(CACHE_NAME);
-        const shell = await cache.match('index.html', { ignoreVary: true });
-        return shell ?? fetch(request);
+        const shell = await cache.match('./', { ignoreVary: true });
+        return shell ? stripRedirect(shell) : fetch(request);
       })(),
     );
     return;
@@ -326,7 +348,8 @@ self.addEventListener('fetch', (event) => {
       if (cached) return cached;
       const response = await fetch(request);
       if (response.status === 200) {
-        event.waitUntil(cache.put(request, response.clone()).catch(() => {}));
+        const clean = await stripRedirect(response.clone());
+        event.waitUntil(cache.put(request, clean).catch(() => {}));
       }
       return response;
     })(),
@@ -354,17 +377,20 @@ function magnumOfflineServiceWorker(): Plugin {
       for (const url of OFFLINE_PUBLIC_URLS) {
         files.set(url, fs.readFileSync(path.join(rootDir, 'public', url)));
       }
-      const urls = [...files.keys()].sort();
+      const hashedUrls = [...files.keys()].sort();
+      // Precache './' instead of 'index.html' because static hosts like Cloudflare Pages
+      // 308-redirect '/index.html' -> '/'. Still hash 'index.html' so HTML edits bust the cache.
+      const precacheUrls = ['./', ...hashedUrls.filter((url) => url !== 'index.html')];
       // The worker's own source is hashed too, so a change to its logic also renews the cache.
-      const hash = createHash('sha256').update(serviceWorkerSource('', urls));
-      for (const url of urls) hash.update(files.get(url)!);
+      const hash = createHash('sha256').update(serviceWorkerSource('', precacheUrls));
+      for (const url of hashedUrls) hash.update(files.get(url)!);
       this.emitFile({
         type: 'asset',
         fileName: 'sw.js',
-        source: serviceWorkerSource(`magnum-chess-${hash.digest('hex').slice(0, 12)}`, [
-          './',
-          ...urls,
-        ]),
+        source: serviceWorkerSource(
+          `magnum-chess-${hash.digest('hex').slice(0, 12)}`,
+          precacheUrls,
+        ),
       });
     },
   };
