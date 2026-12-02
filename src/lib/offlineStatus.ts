@@ -9,6 +9,9 @@ export type OfflineReadiness = 'ready' | 'caching' | 'online-only';
 let registrationStarted = false;
 let installing = false;
 let cacheVerified = true;
+let waitingWorker: ServiceWorker | null = null;
+let reloadingForUpdate = false;
+let reloadImpl: () => void = () => window.location.reload();
 /** The app shell and the engine binary: without either, the app cannot run offline. */
 const OFFLINE_PROBE_PATHS = ['index.html', 'stockfish/stockfish-18-lite-single.wasm'];
 const listeners = new Set<() => void>();
@@ -25,6 +28,7 @@ function notifyListeners(): void {
 }
 
 function setInstalling(next: boolean): void {
+  if (next === installing) return;
   installing = next;
   notifyListeners();
 }
@@ -32,6 +36,12 @@ function setInstalling(next: boolean): void {
 function setCacheVerified(next: boolean): void {
   if (next === cacheVerified) return;
   cacheVerified = next;
+  notifyListeners();
+}
+
+function setWaitingWorker(next: ServiceWorker | null): void {
+  if (next === waitingWorker) return;
+  waitingWorker = next;
   notifyListeners();
 }
 
@@ -50,6 +60,37 @@ function verifyOfflineCache(): void {
   );
 }
 
+/** Observe a ServiceWorkerRegistration for initial install and waiting upgrades. */
+export function observeServiceWorkerRegistration(registration: ServiceWorkerRegistration): void {
+  if (registration.waiting && registration.active) {
+    setWaitingWorker(registration.waiting);
+  }
+
+  const watchInstalling = (worker: ServiceWorker) => {
+    worker.addEventListener('statechange', () => {
+      // `installed` beside an active worker is a waiting upgrade ready for user-triggered reload.
+      if (worker.state === 'installed' && registration.active) {
+        setInstalling(false);
+        setWaitingWorker(worker);
+      } else if (worker.state === 'activated' || worker.state === 'redundant') {
+        setInstalling(false);
+      }
+    });
+  };
+
+  if (registration.installing) {
+    watchInstalling(registration.installing);
+  } else {
+    setInstalling(false);
+  }
+
+  registration.addEventListener('updatefound', () => {
+    if (registration.installing) {
+      watchInstalling(registration.installing);
+    }
+  });
+}
+
 /** Registers the production Service Worker (`sw.js`, emitted by vite.config.ts) once. */
 function registerOfflineServiceWorker(): void {
   const container = serviceWorkers();
@@ -59,23 +100,7 @@ function registerOfflineServiceWorker(): void {
 
   const register = () => {
     container.register(`${import.meta.env.BASE_URL}sw.js`).then(
-      (registration) => {
-        // A waiting upgrade is not installing: it stays `installed` while any tab is open.
-        const worker = registration.installing;
-        // Already installed: either it controls the page, or this load bypassed it.
-        if (!worker) return setInstalling(false);
-        worker.addEventListener('statechange', () => {
-          // `redundant` is a failed install, e.g. the connection dropped while precaching.
-          // `installed` beside an active worker is an upgrade that will now wait.
-          if (
-            worker.state === 'activated' ||
-            worker.state === 'redundant' ||
-            (worker.state === 'installed' && registration.active)
-          ) {
-            setInstalling(false);
-          }
-        });
-      },
+      (registration) => observeServiceWorkerRegistration(registration),
       () => setInstalling(false),
     );
   };
@@ -87,7 +112,13 @@ function registerOfflineServiceWorker(): void {
 function subscribe(onChange: () => void): () => void {
   const container = serviceWorkers();
   const handleControllerChange = () => {
+    if (reloadingForUpdate) {
+      reloadingForUpdate = false;
+      reloadImpl();
+      return;
+    }
     cacheVerified = true;
+    waitingWorker = null;
     onChange();
     verifyOfflineCache();
   };
@@ -105,8 +136,36 @@ function readOfflineReadiness(): OfflineReadiness {
   return installing ? 'caching' : 'online-only';
 }
 
+function readUpdateReady(): boolean {
+  return waitingWorker !== null;
+}
+
+/** Activate a waiting Service Worker and reload once it takes control. */
+export function applyServiceWorkerUpdate(): void {
+  if (!waitingWorker) return;
+  reloadingForUpdate = true;
+  waitingWorker.postMessage({ type: 'SKIP_WAITING' });
+}
+
 /** Registers the Service Worker in production and follows whether the app can run offline. */
 export function useOfflineReadiness(): OfflineReadiness {
   useEffect(registerOfflineServiceWorker, []);
   return useSyncExternalStore(subscribe, readOfflineReadiness);
+}
+
+/** Tracks whether a newer Service Worker release is waiting to activate. */
+export function useServiceWorkerUpdate(): { updateReady: boolean; applyUpdate: () => void } {
+  const updateReady = useSyncExternalStore(subscribe, readUpdateReady);
+  return { updateReady, applyUpdate: applyServiceWorkerUpdate };
+}
+
+/** Test-only helper to reset module-level Service Worker state between unit tests. */
+export function resetOfflineStatusForTests(options?: { reload?: () => void }): void {
+  registrationStarted = false;
+  installing = false;
+  cacheVerified = true;
+  waitingWorker = null;
+  reloadingForUpdate = false;
+  reloadImpl = options?.reload ?? (() => window.location.reload());
+  notifyListeners();
 }

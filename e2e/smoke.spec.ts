@@ -73,6 +73,13 @@ test('reloads offline from the Service Worker and runs Stockfish in Analysis and
     build: { outDir },
     preview: { host: '127.0.0.1', port: 0 },
   });
+  const headersFile = await fs.readFile(path.join(outDir, '_headers'), 'utf8');
+  const cspMatch = headersFile.match(/^\s*Content-Security-Policy:\s*(.+)$/m);
+  expect(cspMatch, 'expected generated CSP in dist/_headers').toBeTruthy();
+  expect(headersFile).toContain('/sw.js\n  Cache-Control: no-cache');
+  expect(headersFile).not.toContain('X-Robots-Tag: noindex');
+  const emittedCsp = cspMatch![1]!.trim();
+
   // `vite preview` is a plain HTTP server; Vite's type also allows HTTP/2.
   const httpServer = server.httpServer as Server;
   const origin = `http://127.0.0.1:${(httpServer.address() as AddressInfo).port}`;
@@ -82,6 +89,18 @@ test('reloads offline from the Service Worker and runs Stockfish in Analysis and
   };
 
   try {
+    // Enforce the build-generated Cloudflare CSP header in Chromium to verify inline FOUC + Stockfish WASM.
+    await context.route(`${origin}/**`, async (route) => {
+      const response = await route.fetch();
+      await route.fulfill({
+        response,
+        headers: {
+          ...response.headers(),
+          'content-security-policy': emittedCsp,
+        },
+      });
+    });
+
     const errors: string[] = [];
     const remoteRequests: string[] = [];
     page.on('pageerror', (error) => errors.push(error.message));
@@ -98,7 +117,27 @@ test('reloads offline from the Service Worker and runs Stockfish in Analysis and
     const rail = page.getByRole('complementary');
     await expect(rail.getByText('Offline ready')).toBeVisible();
 
+    // Verify PWA manifest and third-party license notices are served and linked from About & Licenses.
+    const manifestRes = await page.request.get(`${origin}/manifest.webmanifest`);
+    expect(manifestRes.ok()).toBe(true);
+    const licensesRes = await page.request.get(`${origin}/THIRD_PARTY_LICENSES.txt`);
+    expect(licensesRes.ok()).toBe(true);
+    const licensesText = await licensesRes.text();
+    expect(licensesText).toContain('chessground@');
+    expect(licensesText).toContain('stockfish@');
+    expect(licensesText).toContain('SIL OPEN FONT LICENSE');
+
+    await rail.getByRole('button', { name: 'About & Licenses' }).click();
+    const aboutDialog = page.getByRole('dialog', { name: 'About & Licenses' });
+    await expect(aboutDialog).toBeVisible();
+    await expect(
+      aboutDialog.getByRole('link', { name: /Full third-party licenses/i }),
+    ).toHaveAttribute('href', /THIRD_PARTY_LICENSES\.txt$/);
+    await page.keyboard.press('Escape');
+    await expect(aboutDialog).not.toBeVisible();
+
     // No server, no network and no HTTP cache: only the Service Worker can answer from here on.
+    await context.unroute(`${origin}/**`);
     await stopServer();
     await context.setOffline(true);
     const devtools = await context.newCDPSession(page);
