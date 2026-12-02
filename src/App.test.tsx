@@ -2,6 +2,7 @@ import { act, fireEvent, render, screen, waitFor, within } from '@testing-librar
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { App } from './App';
+import { observeServiceWorkerRegistration, resetOfflineStatusForTests } from './lib/offlineStatus';
 import {
   createMemoryStorage,
   setStorageRepository,
@@ -80,6 +81,71 @@ describe('App shell, navigation, and theme persistence', () => {
 
       expect(await rail.findByText('Offline ready')).toBeVisible();
     } finally {
+      if (original) Object.defineProperty(navigator, 'serviceWorker', original);
+      else Reflect.deleteProperty(navigator, 'serviceWorker');
+    }
+  });
+
+  it('prompts to reload only when a Service Worker upgrade waits beside an active worker', async () => {
+    const user = userEvent.setup();
+    const reload = vi.fn();
+    resetOfflineStatusForTests({ reload });
+
+    const serviceWorker = Object.assign(new EventTarget(), {
+      controller: { state: 'activated' },
+    });
+    const original = Object.getOwnPropertyDescriptor(navigator, 'serviceWorker');
+    Object.defineProperty(navigator, 'serviceWorker', { configurable: true, value: serviceWorker });
+
+    const makeWorker = (state: ServiceWorkerState) =>
+      Object.assign(new EventTarget(), {
+        state,
+        postMessage: vi.fn(),
+      }) as unknown as ServiceWorker &
+        EventTarget & { state: ServiceWorkerState; postMessage: ReturnType<typeof vi.fn> };
+
+    try {
+      await act(async () => {
+        render(<App />);
+      });
+
+      // First-time install (no active worker) must not trigger an update banner.
+      const firstWorker = makeWorker('installing');
+      const firstReg = Object.assign(new EventTarget(), {
+        active: null,
+        waiting: null,
+        installing: firstWorker,
+      }) as unknown as ServiceWorkerRegistration;
+      act(() => {
+        observeServiceWorkerRegistration(firstReg);
+        firstWorker.state = 'installed';
+        firstWorker.dispatchEvent(new Event('statechange'));
+      });
+      expect(screen.queryByRole('button', { name: 'Reload' })).not.toBeInTheDocument();
+
+      // Upgrade installing beside an active worker prompts the user, posts SKIP_WAITING, and reloads on controllerchange.
+      const nextWorker = makeWorker('installing');
+      const upgradeReg = Object.assign(new EventTarget(), {
+        active: makeWorker('activated'),
+        waiting: null,
+        installing: nextWorker,
+      }) as unknown as ServiceWorkerRegistration;
+      act(() => {
+        observeServiceWorkerRegistration(upgradeReg);
+        nextWorker.state = 'installed';
+        nextWorker.dispatchEvent(new Event('statechange'));
+      });
+
+      await user.click(await screen.findByRole('button', { name: 'Reload' }));
+      expect(nextWorker.postMessage).toHaveBeenCalledWith({ type: 'SKIP_WAITING' });
+      expect(reload).not.toHaveBeenCalled();
+
+      act(() => {
+        serviceWorker.dispatchEvent(new Event('controllerchange'));
+      });
+      expect(reload).toHaveBeenCalledTimes(1);
+    } finally {
+      resetOfflineStatusForTests();
       if (original) Object.defineProperty(navigator, 'serviceWorker', original);
       else Reflect.deleteProperty(navigator, 'serviceWorker');
     }

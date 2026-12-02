@@ -12,19 +12,26 @@ import {
   Bot,
   Compass,
   Crown,
+  Info,
   Moon,
   Palette,
   PanelLeftClose,
   PanelLeftOpen,
   Puzzle,
+  RefreshCw,
   SearchCheck,
   Sun,
   TriangleAlert,
   X,
 } from 'lucide-react';
 import type { WorkspaceId } from '../../domain';
-import { useOfflineReadiness, type OfflineReadiness } from '../../lib/offlineStatus';
+import {
+  useOfflineReadiness,
+  useServiceWorkerUpdate,
+  type OfflineReadiness,
+} from '../../lib/offlineStatus';
 import { useAppStore } from '../../store/useAppStore';
+import { AboutDialog } from './AboutDialog';
 import { AppearancePopover } from './AppearancePopover';
 import { BrandMark } from './BrandMark';
 
@@ -129,6 +136,7 @@ export function AppShell({ children }: AppShellProps) {
 
   const offlineReadiness = useOfflineReadiness();
   const offlineLabel = OFFLINE_LABELS[offlineReadiness];
+  const { updateReady, applyUpdate } = useServiceWorkerUpdate();
 
   const layout = useSyncExternalStore(subscribeToViewport, readShellLayout);
   const isMobile = layout === 'mobile';
@@ -142,6 +150,16 @@ export function AppShell({ children }: AppShellProps) {
     setAppearanceOpen(false);
     if (options?.restoreFocus) {
       appearanceTriggerRef.current?.focus({ preventScroll: true });
+    }
+  }, []);
+
+  const [aboutOpen, setAboutOpen] = useState(false);
+  const aboutId = useId();
+  const aboutTriggerRef = useRef<HTMLButtonElement>(null);
+  const closeAbout = useCallback((options?: { restoreFocus?: boolean }) => {
+    setAboutOpen(false);
+    if (options?.restoreFocus) {
+      aboutTriggerRef.current?.focus({ preventScroll: true });
     }
   }, []);
 
@@ -203,6 +221,26 @@ export function AppShell({ children }: AppShellProps) {
     </button>
   );
 
+  const aboutControl = (
+    <>
+      <button
+        ref={aboutTriggerRef}
+        type="button"
+        className={isMobile ? 'icon-btn' : 'ghost-btn magnum-rail-btn'}
+        aria-label="About & Licenses"
+        aria-haspopup="dialog"
+        aria-expanded={aboutOpen}
+        aria-controls={aboutOpen ? aboutId : undefined}
+        title={isMobile || collapsed ? 'About & Licenses' : undefined}
+        onClick={() => setAboutOpen(true)}
+      >
+        <Info size={17} aria-hidden="true" />
+        {!isMobile && <span className="magnum-rail-label">About &amp; Licenses</span>}
+      </button>
+      {aboutOpen && <AboutDialog id={aboutId} triggerRef={aboutTriggerRef} onClose={closeAbout} />}
+    </>
+  );
+
   const toggleLabel = collapsed ? 'Expand sidebar' : 'Collapse sidebar';
   const ToggleIcon = collapsed ? PanelLeftOpen : PanelLeftClose;
 
@@ -219,6 +257,7 @@ export function AppShell({ children }: AppShellProps) {
           <span className="magnum-topbar-title">{activeLabel}</span>
           {appearanceControl}
           {colorModeToggle}
+          {aboutControl}
         </header>
       ) : (
         <aside className="magnum-rail">
@@ -259,6 +298,7 @@ export function AppShell({ children }: AppShellProps) {
           <div className="magnum-rail-footer">
             {appearanceControl}
             {colorModeToggle}
+            {aboutControl}
             <span
               className="status-pill magnum-offline"
               data-state={offlineReadiness}
@@ -272,6 +312,15 @@ export function AppShell({ children }: AppShellProps) {
       )}
 
       <main className="magnum-main">
+        {updateReady && (
+          <div className="update-banner" role="status">
+            <RefreshCw size={15} aria-hidden="true" />
+            <span>A new version of Magnum-Chess is ready.</span>
+            <button type="button" className="update-banner-btn" onClick={applyUpdate}>
+              Reload
+            </button>
+          </div>
+        )}
         <StorageWarning />
         {children}
       </main>
